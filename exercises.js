@@ -63,7 +63,7 @@ window.FS_TECHNIQUES = [
     how: ['Sketch: list the beats in order, fast, as phrases. No scene-setting, no polish.', 'Fill in: freewrite the piece beat by beat with the sketch open beside you.'],
     phases: [
       { name: 'Sketch', minutes: 5, kind: 'write', hint: 'List the beats in order, fast. Phrases, not sentences.' },
-      { name: 'Fill in', minutes: 15, kind: 'write', pin: 0, hint: 'Write the piece beat by beat. The sketch stays in view.' }
+      { name: 'Fill in', minutes: 15, kind: 'write', pin: 0, hint: 'Write the piece beat by beat. The sketch is beside you, or one tap away on a phone.' }
     ],
     seedLabel: 'What you\'re sketching',
     goal: { mode: 'time', minutes: 5, words: 200, endOn: 'first' },
@@ -249,7 +249,7 @@ window.FS_TECHNIQUES = [
     summary: 'Sketch, freewrite, reread and mark, fill gaps and reorder, polish.',
     phases: [
       { name: 'Sketch', minutes: 5, kind: 'write', hint: 'List the beats of the piece in order, fast.' },
-      { name: 'Freewrite', minutes: 25, kind: 'write', pin: 0, hint: 'Write the whole piece without stopping. The sketch stays in view.' },
+      { name: 'Freewrite', minutes: 25, kind: 'write', pin: 0, hint: 'Write the whole piece without stopping. The sketch is beside you, or one tap away on a phone.' },
       { name: 'Reread and mark', minutes: 5, kind: 'mark', markFrom: [1], hint: 'Don\'t edit yet. Mark what\'s strong and what\'s dead weight.' },
       { name: 'Fill gaps and reorder', minutes: 20, kind: 'edit', from: 1, dropDead: 2, keep: 2, hint: 'Now edit. The dead weight is already cut; your strong passages are listed beside you. Move things, fill gaps, add facts.' },
       { name: 'Polish', minutes: 5, kind: 'edit', from: 3, hint: 'Line level only. Make the opening earn the piece and the close land. Not the moment to restructure.' }
@@ -293,7 +293,7 @@ window.FS_TECHNIQUES.push({
   id: 'columndraft', module: 0, n: 0, hidden: true, name: 'Column draft',
   summary: 'Draft against the sketch, reread and mark, fill gaps and reorder, polish.',
   phases: [
-    { name: 'Draft', minutes: 25, kind: 'write', hint: 'Write the column section by section, without stopping. The sketch and anchors stay beside you.' },
+    { name: 'Draft', minutes: 25, kind: 'write', hint: 'Write the column section by section, without stopping. The sketch and anchors are beside you, or one tap away on a phone.' },
     { name: 'Reread and mark', minutes: 5, kind: 'mark', markFrom: [0], hint: 'Don\'t edit yet. Flag the strong lines and the dead weight.' },
     { name: 'Fill gaps, reorder, cut', minutes: 20, kind: 'edit', from: 0, dropDead: 1, keep: 1, hint: 'Bring the critical mind in now. Move the strong material into the order that serves the piece, insert the facts, cut what\'s weak.' },
     { name: 'Polish', minutes: 10, kind: 'edit', from: 2, hint: 'Line level only. The opening line earns the piece, the closing line lands, cut flab.' }

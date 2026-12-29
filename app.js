@@ -29,17 +29,71 @@
     });
     return d;
   }
+  // Each tab holds its own copy of the writing, so two live tabs would overwrite each other.
+  // The newest tab takes over; the older one hands across anything unsaved and stops.
+  var OWNER = 'freewritingStudio.owner', TAB = uid();
+  var released = false, unsaved = false, lastPersist = Date.now();
   var db, storageOK = true;
   try {
+    localStorage.setItem(OWNER, TAB);
     var raw = localStorage.getItem(KEY);
     db = raw ? tidy(JSON.parse(raw)) : blank();
   } catch (e) { db = blank(); storageOK = false; }
 
+  function isOwner() {
+    try { var o = localStorage.getItem(OWNER); return !o || o === TAB; } catch (e) { return true; }
+  }
+  function release() {
+    if (released) return;
+    var carry = unsaved;
+    released = true;
+    clearTimeout(saveTimer); saveTimer = null;
+    if (stopWriter) stopWriter();
+    if (carry) {
+      try {
+        var raw = localStorage.getItem(KEY), stored = raw ? tidy(JSON.parse(raw)) : blank();
+        mergeLists(stored, db, lastPersist);
+        localStorage.setItem(KEY, JSON.stringify(stored));
+      } catch (e) { /* storage is unavailable, so there is nowhere to hand it to */ }
+    }
+    route();
+  }
+  // Bring records from one copy into another; the more recently edited one wins.
+  // since (optional): only records edited at or after that time.
+  function mergeLists(into, from, since) {
+    LISTS.forEach(function (k) {
+      var byId = {};
+      into[k].forEach(function (x) { byId[x.id] = x; });
+      from[k].forEach(function (x) {
+        if (since && (x.updated || 0) < since) return;
+        var mine = byId[x.id];
+        if (!mine) into[k].push(x);
+        else if ((x.updated || 0) > (mine.updated || 0)) into[k][into[k].indexOf(mine)] = x;
+      });
+    });
+    Object.keys(from.prompts).forEach(function (k) { if (!into.prompts[k]) into.prompts[k] = from.prompts[k]; });
+  }
+  window.addEventListener('storage', function (e) {
+    if (released) return;
+    if (e.key === OWNER && !isOwner()) return release();
+    if (e.key === KEY && e.newValue) {
+      // the tab we took over from has handed across its last words
+      try {
+        var theirs = tidy(JSON.parse(e.newValue));
+        if (unsaved) mergeLists(db, theirs); else { db = theirs; route(); }
+      } catch (err) { /* keep what we have */ }
+    }
+  });
+  window.addEventListener('pageshow', function (e) { if (e.persisted && !isOwner()) release(); });
+
   var saveTimer = null, statusEl = null;
   function persist() {
+    if (released) return;
+    if (!isOwner()) return release();
     clearTimeout(saveTimer); saveTimer = null;
     try {
       localStorage.setItem(KEY, JSON.stringify(db));
+      unsaved = false; lastPersist = Date.now();
       if (statusEl) statusEl.textContent = 'Saved on this device';
     } catch (e) {
       storageOK = false;
@@ -48,12 +102,25 @@
     }
   }
   function save() {
+    if (released) return;
+    unsaved = true;
     if (statusEl) statusEl.textContent = 'Saving...';
     clearTimeout(saveTimer);
     saveTimer = setTimeout(persist, 400);
   }
   window.addEventListener('pagehide', function () { if (stopWriter) stopWriter(); if (saveTimer) persist(); });
-  document.addEventListener('visibilitychange', function () { if (document.hidden && saveTimer) persist(); });
+  // A locked phone or another app in front stops the clock, so only writing time counts.
+  var AWAY = 'The timer paused while you were away.';
+  var pauseNow = null, wentAway = false;   // pauseNow is set by whichever timer is running
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      if (pauseNow) { pauseNow(); wentAway = true; }
+      if (saveTimer) persist();
+      return;
+    }
+    if (!released && !isOwner()) return release();
+    if (wentAway) { wentAway = false; toast(AWAY); }
+  });
   if (navigator.storage && navigator.storage.persist) { navigator.storage.persist().catch(function () {}); }
 
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
@@ -350,14 +417,20 @@
     var stuckBtn = h('button', { class: 'link', onclick: function () {
       modal('Stuck?', stuckBody(rec.text, sr.seed, sr.restates), [{ label: 'Back to writing', primary: true, run: function () { box.focus(); } }]);
     } }, 'Stuck?');
+    // The sketch or notes this step needs. They scroll away as the text grows, so the timer bar can open them.
+    var peekBox = h('div', { class: 'peek', hidden: 'hidden' });
+    var peekBtn = opts.peek ? h('button', { class: 'link peekbtn', 'aria-expanded': 'false',
+      onmousedown: function (e) { e.preventDefault(); },   // keeps the phone keyboard up
+      onclick: function () { peekBox.hidden = !peekBox.hidden; peekBtn.setAttribute('aria-expanded', String(!peekBox.hidden)); drawPeek(); } }, opts.peekLabel || 'Notes') : null;
+    function drawPeek() { peekBox.textContent = ''; if (!peekBox.hidden) add(peekBox, opts.peek()); }
     var dash = h('div', { class: 'dash' },
       h('div', { class: 'readouts' },
         h('div', { class: 'readout' }, clock, clockLabel),
         h('div', { class: 'readout' }, wordsEl, wordsLabel)),
       bars,
-      opts.readOnly ? null : h('div', { class: 'dashbtns' }, goBtn, opts.noLock ? null : stuckBtn, focusBtn),
+      opts.readOnly ? null : h('div', { class: 'dashbtns' }, goBtn, peekBtn, opts.noLock ? null : stuckBtn, focusBtn),
       h('div', { class: 'dashmeta' }, lockNote, pace),
-      nudge);
+      nudge, peekBox);
 
     function setFocus(on) {
       document.body.classList.toggle('focus', on);
@@ -406,6 +479,7 @@
 
     function tick() {
       var now = Date.now();
+      if (now - lastTick > 5000) { lastTick = now; pause(); toast(AWAY); return; }   // the device slept
       rec.secondsTaken = (rec.secondsTaken || 0) + (now - lastTick) / 1000;
       lastTick = now;
       check();
@@ -419,6 +493,7 @@
         rec.reached = true; rec.reachedAt = Date.now();
         chime(); toast(opts.noLock ? 'Time is up. Move on when you\'re ready.' : 'Goal reached. Keep going if you like.');
         if (opts.onReached) opts.onReached();
+        if (opts.peek) drawPeek();
         opts.touch(); persist();
       }
     }
@@ -431,7 +506,7 @@
         picker.hidden = true; drawSeed();
         if (opts.onStart) opts.onStart();
       }
-      running = true; lastTick = Date.now(); lastInput = Date.now();
+      running = true; pauseNow = pause; lastTick = Date.now(); lastInput = Date.now();
       interval = setInterval(tick, 250);
       keepAwake(true);
       drawDash(); opts.touch();
@@ -439,7 +514,7 @@
     function pause() {
       if (!running) return;
       tick();
-      running = false; clearInterval(interval); interval = null;
+      running = false; pauseNow = null; clearInterval(interval); interval = null;
       keepAwake(false);
       drawDash(); persist();
     }
@@ -457,8 +532,6 @@
       rec.text = box.value; grow(box);
       check(); drawDash(); opts.touch();
     });
-    document.addEventListener('visibilitychange', onVis);
-    function onVis() { if (!document.hidden && running) keepAwake(true); }
 
     picker.hidden = started || !!opts.readOnly;
     drawPicker(); drawSeed(); drawDash();
@@ -466,7 +539,6 @@
     stopWriter = function () {
       if (running) { tick(); running = false; clearInterval(interval); }
       keepAwake(false);
-      document.removeEventListener('visibilitychange', onVis);
       document.body.classList.remove('focus');
       stopWriter = null;
       if (opts.leave) opts.leave();
@@ -527,7 +599,7 @@
       s.passes = [newPass()];
     } else {
       s.goal = defaultGoal(t.id); s.text = ''; s.secondsTaken = 0; s.reached = false;
-      if (step && step.minutes && !db.settings.lastGoal[t.id]) { s.goal.mode = 'time'; s.goal.minutes = step.minutes; }
+      if (step && step.minutes) s.goal = stepGoal(project, step);
     }
     db.sessions.push(s);
     if (project) { project.steps[step.key] = s.id; project.updated = Date.now(); }
@@ -690,7 +762,9 @@
     var startedAlready = !!s.startedAt || s.secondsTaken > 0;
     drawSource(!startedAlready ? 'before' : s.reached ? 'after' : 'during');
     var w = writer(s, {
-      techId: t.id, seedLabel: (step && step.seedLabel) || t.seedLabel || 'Seed (optional)', seedHint: t.seedHint,
+      techId: step && step.minutes ? stepGoalKey(projectOf(s), step) : t.id,
+      peek: projectAside(s) ? function () { return projectAside(s); } : null,
+      seedLabel: (step && step.seedLabel) || t.seedLabel || 'Seed (optional)', seedHint: t.seedHint,
       countLines: !!t.lines,
       onStart: function () { drawSource('during'); },
       onReached: function () { drawSource('after'); },
@@ -819,6 +893,7 @@
     }
     function tick() {
       var now = Date.now();
+      if (now - lastTick > 5000) { lastTick = now; pause(); toast(AWAY); return; }   // the device slept
       rec.secondsTaken = (rec.secondsTaken || 0) + (now - lastTick) / 1000; lastTick = now;
       if (!rec.reached && rec.secondsTaken >= rec.goal.minutes * 60) {
         rec.reached = true; chime(); toast('Time is up. Move on when you\'re ready.');
@@ -828,8 +903,8 @@
       if (now - lastSaved > 5000) { lastSaved = now; opts.touch(); }
       draw();
     }
-    function start() { if (running) return; unlockAudio(); running = true; lastTick = Date.now(); interval = setInterval(tick, 250); keepAwake(true); draw(); }
-    function pause() { if (!running) return; tick(); running = false; clearInterval(interval); keepAwake(false); draw(); opts.touch(); }
+    function start() { if (running) return; unlockAudio(); running = true; pauseNow = pause; lastTick = Date.now(); interval = setInterval(tick, 250); keepAwake(true); draw(); }
+    function pause() { if (!running) return; tick(); running = false; pauseNow = null; clearInterval(interval); keepAwake(false); draw(); opts.touch(); }
     btn.addEventListener('click', function () { if (running) pause(); else start(); });
     draw();
     return { el: el, start: start, stop: function () { if (running) { tick(); running = false; clearInterval(interval); } keepAwake(false); } };
@@ -893,6 +968,8 @@
         prefilled: p.kind === 'edit', noLock: p.kind === 'edit', timeOnly: p.kind !== 'write',
         placeholder: p.kind === 'edit' ? 'Nothing carried over. Write here.' : undefined,
         touch: touch, onReached: reached,
+        peek: pinnedPanel(s, t, i) ? function () { return pinnedPanel(s, t, i); } : null,
+        peekLabel: p.pin != null && /sketch/i.test(t.phases[p.pin].name) ? 'Sketch' : p.keep != null ? 'Keep' : 'Notes',
         leave: function () { if (!(s.phaseIndex || 0) && isEmpty(s)) removeSession(s); persist(); }
       }).el;
     }
@@ -1012,13 +1089,19 @@
     }
     function tick() {
       var now = Date.now();
+      if (now - lastTick > 5000) { lastTick = now; pause(); toast(AWAY); return; }   // the device slept
       q().seconds = (q().seconds || 0) + (now - lastTick) / 1000; lastTick = now;
       if (now - lastSaved > 5000) { lastSaved = now; touch(); }
       if (q().seconds >= s.hs.minutes * 60) { q().seconds = s.hs.minutes * 60; advance(true); return; }
       draw();
     }
-    function start() { if (running) return; unlockAudio(); running = true; lastTick = Date.now(); interval = setInterval(tick, 250); keepAwake(true); draw(); }
-    function pause() { if (!running) return; tick(); running = false; clearInterval(interval); keepAwake(false); draw(); persist(); }
+    function start() { if (running) return; unlockAudio(); running = true; pauseNow = pause; lastTick = Date.now(); interval = setInterval(tick, 250); keepAwake(true); draw(); }
+    function pause() {
+      if (!running) return;
+      tick();
+      if (!running) return;   // that tick finished the last question
+      running = false; pauseNow = null; clearInterval(interval); keepAwake(false); draw(); persist();
+    }
     function advance(auto) {
       if (auto) chime();
       k++; s.hs.index = k; touch();
@@ -1159,10 +1242,18 @@
     var s = stepSession(p, st.key);
     return !s ? 'todo' : finished(s) ? 'done' : 'going';
   }
-  function stepMinutes(st) {
+  // A step keeps its own goal, apart from the one last used for the same technique elsewhere.
+  function stepGoalKey(p, st) { return 'step:' + p.pipeline + ':' + st.key; }
+  function stepGoal(p, st) {
+    return copyGoal(db.settings.lastGoal[stepGoalKey(p, st)] || { mode: 'time', minutes: st.minutes, words: st.minutes * 40, endOn: 'first' });
+  }
+  function stepMinutes(p, st) {
     if (st.kind === 'anchors') return 'no timer';
-    var t = TECH[st.tech];
-    if (st.minutes) return st.minutes + ' min';
+    var t = TECH[st.tech], open = stepSession(p, st.key);
+    if (st.minutes) {
+      var g = (open && open.goal) || stepGoal(p, st);
+      return g.mode === 'time' ? g.minutes + ' min' : goalText(g);
+    }
     if (t.phases) return t.phases.reduce(function (a, q) { return a + q.minutes; }, 0) + ' min';
     if (st.questions) return st.questions.length + ' × 1 min';
     return goalText(defaultGoal(t.id));
@@ -1210,7 +1301,7 @@
     var n = 0;
     var rows = pipe.steps.map(function (st) {
       var state = stepState(p, st), s = st.kind === 'anchors' ? null : stepSession(p, st.key);
-      var detail = [state === 'done' ? 'Done' : state === 'going' ? 'In progress' : st.optional ? 'Optional' : 'Not started', stepMinutes(st)];
+      var detail = [state === 'done' ? 'Done' : state === 'going' ? 'In progress' : st.optional ? 'Optional' : 'Not started', stepMinutes(p, st)];
       if (s && countWords(mainText(s))) detail.push(plural(countWords(mainText(s)), 'word'));
       if (st.kind === 'anchors' && p.anchors.length) detail.push(p.anchors.filter(function (a) { return a.checked && (a.text || '').trim(); }).length + ' checked');
       var label = st.optional ? '?' : String(++n);
@@ -1627,10 +1718,10 @@
 
   var LISTS = ['sessions', 'morning', 'projects'];
   function morningCount(d) { return d.morning.filter(function (m) { return (m.text || '').trim(); }).length; }
-  function totalItems(d) { return d.sessions.filter(function (s) { return !isEmpty(s); }).length + morningCount(d); }
+  function totalItems(d) { return d.sessions.filter(function (s) { return !isEmpty(s); }).length + morningCount(d) + d.projects.length; }
   function countsText(d) {
-    return plural(d.sessions.filter(function (s) { return !isEmpty(s); }).length, 'freewrite') + ' and ' +
-      plural(morningCount(d), 'morning freewrite');
+    return plural(d.sessions.filter(function (s) { return !isEmpty(s); }).length, 'freewrite') + ', ' +
+      plural(morningCount(d), 'morning freewrite') + ' and ' + plural(d.projects.length, 'project');
   }
   function importFile(file) {
     var reader = new FileReader();
@@ -1648,16 +1739,7 @@
       var here = totalItems(db);
       var when = h('p', { class: 'sub' }, 'The file holds ' + countsText(incoming) + '.');
       function mergeIn() {
-        LISTS.forEach(function (k) {
-          var byId = {};
-          db[k].forEach(function (x) { byId[x.id] = x; });
-          incoming[k].forEach(function (x) {
-            var mine = byId[x.id];
-            if (!mine) db[k].push(x);
-            else if ((x.updated || 0) > (mine.updated || 0)) db[k][db[k].indexOf(mine)] = x;
-          });
-        });
-        Object.keys(incoming.prompts).forEach(function (k) { if (!db.prompts[k]) db.prompts[k] = incoming.prompts[k]; });
+        mergeLists(db, incoming);
         persist(); toast('Import added'); go('');
       }
       function replaceAll() {
@@ -1701,9 +1783,16 @@
 
   /* ---------- routing ---------- */
 
+  function elsewhere() {
+    show(h('h1', null, 'Open in another tab'),
+      h('p', null, 'Freewriting Studio is running in a newer tab or window. It works in one at a time, so that two copies can\'t overwrite each other. What you wrote here is saved.'),
+      h('button', { class: 'btn primary', onclick: function () { location.reload(); } }, 'Use it in this tab'));
+  }
   function route() {
     if (stopWriter) stopWriter();
+    pauseNow = null;
     document.querySelectorAll('.overlay').forEach(function (o) { o.remove(); });
+    if (released) return elsewhere();
     var parts = location.hash.replace(/^#\/?/, '').split('/');
     var a = parts[0], b = parts[1];
     window.scrollTo(0, 0);

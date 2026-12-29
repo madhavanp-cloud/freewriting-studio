@@ -266,3 +266,10 @@ input.name:focus { background: var(--card); padding: 4px 10px; }
 .daybar i { display: block; width: 100%; max-width: 22px; min-height: 2px; background: var(--accent); border-radius: 4px 4px 1px 1px; }
 .daybar .n { font-size: 10px; color: var(--soft); font-variant-numeric: tabular-nums; margin-bottom: 2px; white-space: nowrap; }
 .daybar .dd { font-size: 11px; color: var(--soft); margin-top: 4px; font-variant-numeric: tabular-nums; }
+
+/* ---------- the sketch or notes, opened from the timer bar ---------- */
+
+.peek { margin-top: 8px; max-height: 170px; overflow: auto; -webkit-overflow-scrolling: touch; }
+.peek .pinned { margin-top: 0; }
+.peek .pinned .pintext { max-height: none; overflow: visible; }
+@media (min-width: 900px) { .split .peekbtn, .split .peek { display: none; } }

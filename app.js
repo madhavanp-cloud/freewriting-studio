@@ -17,7 +17,7 @@
       morning: [],    // one per day: { id, date, text, goal, secondsTaken, reached }
       prompts: {},    // "2026-11-22": prompt written the day before
       projects: [],   // { id, name, pipeline, steps: { stepKey: sessionId }, anchors: [] }
-      settings: { agreement: true, chime: true, stall: 8, lastGoal: {} },
+      settings: { agreement: true, chime: true, stall: 8, textSize: 20, lastGoal: {} },
       meta: { firstUse: Date.now(), lastExport: null, snooze: 0, tipDismissed: false }
     };
   }
@@ -80,7 +80,7 @@
       // the tab we took over from has handed across its last words
       try {
         var theirs = tidy(JSON.parse(e.newValue));
-        if (unsaved) mergeLists(db, theirs); else { db = theirs; route(); }
+        if (unsaved) mergeLists(db, theirs); else { db = theirs; applyTextSize(); route(); }
       } catch (err) { /* keep what we have */ }
     }
   });
@@ -183,7 +183,8 @@
 
   function modal(title, body, buttons) {
     var overlay = h('div', { class: 'overlay' });
-    function close() { overlay.remove(); }
+    function close() { overlay.remove(); if (keys) keys.focus(); }
+    overlay.closeIt = close;
     var sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true' }, h('h3', { class: 'serif' }, title), body);
     buttons.forEach(function (b) {
       sheet.appendChild(h('button', {
@@ -195,6 +196,8 @@
     overlay.addEventListener('click', function (e) { if (e.target === overlay) close(); });
     document.body.appendChild(overlay);
     growAll(sheet);
+    var first = sheet.querySelector('.btn.primary');
+    if (first && FINE.matches && !sheet.querySelector('input, textarea')) first.focus({ preventScroll: true });
     return close;
   }
   function confirmBox(title, text, yesLabel, yes, danger) {
@@ -291,6 +294,31 @@
       h('ol', { class: 'rules stucklist' }, STUCK.map(function (m) { return h('li', null, h('b', null, m[0]), ' ', m[1]); })));
   }
 
+  /* ---------- keyboard ---------- */
+
+  var FINE = window.matchMedia('(hover: hover) and (pointer: fine)');   // a laptop: real keyboard and trackpad
+  var ROOMY = window.matchMedia('(min-width: 900px)');
+  var MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? '\u2318' : 'Ctrl ';
+  var keys = null;   // what the shortcuts do on the current screen: esc, side, stuck, next, focus
+  function kbd(k) { return h('kbd', { 'aria-hidden': 'true' }, k); }
+  document.addEventListener('keydown', function (e) {
+    if (e.isComposing) return;
+    var open = document.querySelectorAll('.overlay'), top = open[open.length - 1];
+    // Holding Return down must not press the next screen's button as well
+    if (e.key === 'Enter' && e.repeat && e.target.tagName === 'BUTTON') return e.preventDefault();
+    if (top) { if (e.key === 'Escape') { e.preventDefault(); top.closeIt(); } return; }
+    if (!keys) return;
+    if (e.key === 'Escape') { if (keys.esc && keys.esc() !== false) e.preventDefault(); return; }
+    if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+    var fn = e.key === '/' ? keys.side : e.key.toLowerCase() === 'j' ? keys.stuck : e.key === 'Enter' ? keys.next : null;
+    if (!fn) return;
+    e.preventDefault();
+    if (!e.repeat) fn();
+  });
+  function applyTextSize() { document.documentElement.style.setProperty('--write', db.settings.textSize + 'px'); }
+  var resizeTimer = null;
+  window.addEventListener('resize', function () { clearTimeout(resizeTimer); resizeTimer = setTimeout(function () { growAll(document); }, 120); });
+
   /* ---------- the writing screen ---------- */
 
   var stopWriter = null;   // whatever screen has a timer running sets this, and leaving the screen calls it
@@ -321,13 +349,14 @@
   // rec: the saved object (a session or a morning entry). It needs text, goal, secondsTaken, reached.
   // opts: techId, seedLabel, seedHint, prompt, placeholder, readOnly, touch() called on every change.
   function writer(rec, opts) {
-    var running = false, lastTick = 0, interval = null, lastSaved = 0;
+    var running = false, lastTick = 0, interval = null, lastSaved = 0, placed = false;
     var sr = opts.seedRec || rec;   // where the seed and its restatements live
     if (!sr.restates) sr.restates = [];
     var started = !!rec.startedAt || rec.secondsTaken > 0 || (!opts.prefilled && !!(rec.text || '').trim());
-
-    // goal picker, shown until the session starts
     var g = rec.goal;
+
+    /* ----- before you start: goal, seed and Start, on their own ----- */
+
     var picker = h('div', { class: 'goalpick' });
     function drawPicker() {
       picker.textContent = '';
@@ -335,15 +364,16 @@
       var seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Goal' });
       [['time', 'Time'], ['words', 'Words'], ['both', 'Both']].forEach(function (m) {
         seg.appendChild(h('button', { class: g.mode === m[0] ? 'on' : null, 'aria-pressed': g.mode === m[0] ? 'true' : 'false',
-          onclick: function () { g.mode = m[0]; opts.touch(); drawPicker(); drawDash(); } }, m[1]));
+          onclick: function () { g.mode = m[0]; opts.touch(); drawPicker(); } }, m[1]));
       });
       function num(field, unit, max) {
         var inp = h('input', { type: 'number', inputmode: 'numeric', min: '1', max: String(max), value: String(g[field]), 'aria-label': unit });
         inp.addEventListener('input', function () {
           var v = parseInt(inp.value, 10);
-          if (v > 0 && v <= max) { g[field] = v; opts.touch(); drawDash(); }
+          if (v > 0 && v <= max) { g[field] = v; opts.touch(); }
         });
         inp.addEventListener('blur', function () { inp.value = String(g[field]); });
+        inp.addEventListener('keydown', beginOnReturn);
         return h('label', { class: 'numfield' }, inp, h('span', null, unit));
       }
       var fields = h('div', { class: 'goalfields' },
@@ -353,42 +383,63 @@
       if (g.mode === 'both') {
         end = h('div', { class: 'ticks' }, [['first', 'Stop at whichever comes first'], ['last', 'Stop only when both are done']].map(function (o) {
           var r = h('input', { type: 'radio', name: 'endOn', checked: g.endOn === o[0] });
-          r.addEventListener('change', function () { g.endOn = o[0]; opts.touch(); drawDash(); });
+          r.addEventListener('change', function () { g.endOn = o[0]; opts.touch(); });
           return h('label', { class: 'tick' }, r, h('span', null, o[1]));
         }));
       }
       add(picker, [opts.timeOnly ? null : seg, fields, end]);
     }
+    function beginOnReturn(e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); begin(); } }
 
-    // seed line: an input before you start, pinned text after
-    var seedWrap = h('div');
+    var setup = h('div', { class: 'setup' });
+    var startBtn = h('button', { class: 'btn primary', onclick: function () { begin(); } }, 'Start', kbd('\u21A9'));
     var seedInput = null;
-    function drawSeed() {
-      seedWrap.textContent = '';
-      if (opts.prompt) {
-        seedWrap.appendChild(h('div', { class: 'seed' }, h('span', { class: 'seed-label' }, 'Today\'s prompt'), h('p', null, opts.prompt)));
-      }
-      if (!opts.seedLabel) return;
-      if (!started && !opts.readOnly && !opts.seedFixed) {
+    function drawSetup() {
+      drawPicker();
+      var seedPart = null;
+      if (opts.prompt) seedPart = promptCard();
+      else if (opts.seedLabel && opts.seedFixed) seedPart = seedCard(false);
+      else if (opts.seedLabel) {
         seedInput = h('input', { type: 'text', class: 'seedinput', value: sr.seed || '', placeholder: opts.seedHint || '', 'aria-label': opts.seedLabel });
         seedInput.addEventListener('input', function () { sr.seed = seedInput.value; opts.touch(); });
-        add(seedWrap, [h('p', { class: 'field-label' }, opts.seedLabel), seedInput]);
-        return;
+        seedInput.addEventListener('keydown', beginOnReturn);
+        seedPart = [h('p', { class: 'field-label' }, opts.seedLabel), seedInput];
       }
-      seedInput = null;
-      if (!(sr.seed || '').trim() && !sr.restates.length) {
-        if (!opts.readOnly && !opts.seedFixed) seedWrap.appendChild(h('button', { class: 'link addseed', onclick: restate }, 'Add a seed'));
-        return;
-      }
+      add(setup, [h('p', { class: 'field-label' }, opts.timeOnly ? 'Time for this phase' : 'Goal'), picker, seedPart, opts.setupExtra,
+        h('div', { class: 'actions' }, startBtn),
+        h('p', { class: 'status' }, opts.noLock ? 'You can edit freely in this phase.' : db.settings.agreement ? 'No deleting until the goal is reached.' : '')]);
+    }
+
+    /* ----- beside the text: the seed, and the sketch or notes this step needs ----- */
+
+    function promptCard() {
+      return h('div', { class: 'seed' }, h('span', { class: 'seed-label' }, 'Today\'s prompt'), h('p', null, opts.prompt));
+    }
+    function hasSeed() { return !!(opts.seedLabel && ((sr.seed || '').trim() || sr.restates.length)); }
+    function seedCard(live) {
+      if (!hasSeed()) return null;
       var card = h('div', { class: 'seed' }, h('span', { class: 'seed-label' }, opts.seedLabel));
-      var now = sr.restates.length ? sr.restates[sr.restates.length - 1].text : sr.seed;
-      card.appendChild(h('p', null, now));
+      card.appendChild(h('p', null, sr.restates.length ? sr.restates[sr.restates.length - 1].text : sr.seed));
       if (sr.restates.length) {
         var earlier = [sr.seed].concat(sr.restates.slice(0, -1).map(function (r) { return r.text; })).filter(function (s) { return (s || '').trim(); });
         if (earlier.length) card.appendChild(h('ol', { class: 'earlier' }, earlier.map(function (s) { return h('li', null, s); })));
       }
-      if (!opts.readOnly) card.appendChild(h('button', { class: 'link', onclick: restate }, 'Restate'));
-      seedWrap.appendChild(card);
+      if (live) card.appendChild(h('button', { class: 'link', onclick: restate }, 'Restate'));
+      return card;
+    }
+    function sideParts() { return [opts.prompt ? promptCard() : null, seedCard(!opts.readOnly), opts.side ? opts.side() : null].filter(Boolean); }
+    function drawSide() {
+      var parts = sideParts();
+      side.textContent = '';
+      add(side, parts);
+      desk.classList.toggle('with-side', !!parts.length);
+      sideBtn.hidden = !parts.length;
+      if (!peek.hidden) { peek.textContent = ''; add(peek, sideParts()); }
+    }
+    function toggleSide() {
+      if (sideBtn.hidden) return;
+      if (ROOMY.matches) document.body.classList.toggle('noside');
+      else { peek.hidden = !peek.hidden; drawSide(); }
     }
     function restate() {
       var inp = h('textarea', { class: 'small', placeholder: 'Say it a different way', 'aria-label': 'New wording' });
@@ -397,74 +448,58 @@
           var v = inp.value.trim();
           if (!v) return false;
           if (!(sr.seed || '').trim()) sr.seed = v; else sr.restates.push({ text: v, at: Date.now() });
-          opts.touch(); drawSeed(); box.focus();
+          opts.touch(); drawSide();
         } },
-        { label: 'Cancel', run: function () { box.focus(); } }
+        { label: 'Cancel' }
       ]);
       setTimeout(function () { inp.focus(); }, 50);
     }
-
-    // dashboard: clock, words, bars, buttons
-    var clock = h('span', { class: 'big' }), clockLabel = h('span', { class: 'lbl' });
-    var wordsEl = h('span', { class: 'big' }), wordsLabel = h('span', { class: 'lbl' });
-    var timeBar = h('i'), wordBar = h('i');
-    var bars = h('div', { class: 'bars' }, h('div', { class: 'bar' }, timeBar), h('div', { class: 'bar' }, wordBar));
-    var goBtn = h('button', { class: 'btn primary go' });
-    var focusBtn = h('button', { class: 'link focusbtn', onclick: function () { setFocus(!document.body.classList.contains('focus')); } });
-    var lockNote = h('p', { class: 'locknote' });
-    var pace = h('span', { class: 'pace' });
-    var nudge = h('p', { class: 'nudge', hidden: 'hidden', role: 'status' });
-    var stuckBtn = h('button', { class: 'link', onclick: function () {
-      modal('Stuck?', stuckBody(rec.text, sr.seed, sr.restates), [{ label: 'Back to writing', primary: true, run: function () { box.focus(); } }]);
-    } }, 'Stuck?');
-    // The sketch or notes this step needs. They scroll away as the text grows, so the timer bar can open them.
-    var peekBox = h('div', { class: 'peek', hidden: 'hidden' });
-    var peekBtn = opts.peek ? h('button', { class: 'link peekbtn', 'aria-expanded': 'false',
-      onmousedown: function (e) { e.preventDefault(); },   // keeps the phone keyboard up
-      onclick: function () { peekBox.hidden = !peekBox.hidden; peekBtn.setAttribute('aria-expanded', String(!peekBox.hidden)); drawPeek(); } }, opts.peekLabel || 'Notes') : null;
-    function drawPeek() { peekBox.textContent = ''; if (!peekBox.hidden) add(peekBox, opts.peek()); }
-    var dash = h('div', { class: 'dash' },
-      h('div', { class: 'readouts' },
-        h('div', { class: 'readout' }, clock, clockLabel),
-        h('div', { class: 'readout' }, wordsEl, wordsLabel)),
-      bars,
-      opts.readOnly ? null : h('div', { class: 'dashbtns' }, goBtn, peekBtn, opts.noLock ? null : stuckBtn, focusBtn),
-      h('div', { class: 'dashmeta' }, lockNote, pace),
-      nudge, peekBox);
-
-    function setFocus(on) {
-      document.body.classList.toggle('focus', on);
-      focusBtn.textContent = on ? 'Exit focus' : 'Focus';
-      if (on) box.focus();
+    function openStuck() {
+      modal('Stuck?', stuckBody(rec.text, sr.seed, sr.restates), [{ label: 'Back to writing', primary: true }]);
     }
+
+    /* ----- one thin line: time, where you are, words. Tools sit at the foot of a wide screen ----- */
+
+    var clock = h('span', { class: 'clock' }), where = h('span', { class: 'where' }), wordsEl = h('span', { class: 'words' });
+    var bar = h('i'), prog = h('div', { class: 'prog' }, bar);
+    function tool(label, key, fn, cls) {
+      return h('button', { class: 'tool' + (cls ? ' ' + cls : ''), onmousedown: function (e) { e.preventDefault(); }, onclick: fn }, h('span', null, label), kbd(key));
+    }
+    var goBtn = tool('Pause', 'Esc', function () { if (running) pause(); else begin(); }, 'go');
+    var sideBtn = tool(opts.sideLabel || (opts.prompt ? 'Prompt' : 'Seed'), MOD + '/', toggleSide);
+    var nextTool = opts.next ? tool(opts.next.label, MOD + '\u21A9', opts.next.run, 'nexttool') : null;
+    var pace = h('span', { class: 'pace' }), lockNote = h('span', { class: 'locknote' });
+    var nudge = h('p', { class: 'nudge', hidden: 'hidden', role: 'status' });
+    var peek = h('div', { class: 'peek', hidden: 'hidden' });
+    var dash = h('div', { class: 'wdash' }, prog,
+      h('div', { class: 'line' }, clock, where, wordsEl),
+      opts.readOnly ? null : h('div', { class: 'tools' }, goBtn, sideBtn, opts.noLock ? null : tool('Stuck?', MOD + 'J', openStuck), nextTool),
+      h('div', { class: 'dashmeta' }, lockNote, pace), nudge, peek);
+
     function locked() { return db.settings.agreement && !rec.reached && !opts.readOnly && !opts.noLock; }
+    function figure(el, big, rest) { el.textContent = ''; add(el, [h('b', null, big), ' ' + rest]); }
 
     function drawDash() {
       var n = countWords(rec.text), s = rec.secondsTaken || 0;
       var tMode = g.mode !== 'words', wMode = g.mode !== 'time';
-      if (rec.reached || !tMode) { clock.textContent = clockText(s); clockLabel.textContent = rec.reached ? 'written' : 'so far'; }
-      else { clock.textContent = clockText(g.minutes * 60 - s); clockLabel.textContent = 'left of ' + plural(g.minutes, 'minute'); }
-      wordsEl.textContent = n.toLocaleString('en-IN');
-      wordsLabel.textContent = wMode && !rec.reached ? 'of ' + g.words.toLocaleString('en-IN') + ' words' : (n === 1 ? 'word' : 'words');
-      if (opts.countLines) {
-        var v = (rec.text || '').split('\n').filter(function (l) { return l.trim(); }).length;
-        wordsLabel.textContent += ' · ' + plural(v, 'version');
-      }
-      timeBar.parentNode.hidden = !tMode || rec.reached;
-      wordBar.parentNode.hidden = !wMode || rec.reached;
-      timeBar.style.width = Math.min(100, s / (g.minutes * 60) * 100) + '%';
-      wordBar.style.width = Math.min(100, n / g.words * 100) + '%';
-      if (rec.reached) goBtn.textContent = running ? 'Pause' : 'Keep writing';
-      else goBtn.textContent = running ? 'Pause' : (started ? 'Continue' : 'Start');
+      if (rec.reached || !tMode) figure(clock, clockText(s), rec.reached ? 'written' : 'so far');
+      else figure(clock, clockText(g.minutes * 60 - s), 'left');
+      var unit = n === 1 ? 'word' : 'words';
+      if (opts.countLines) unit += ' \u00B7 ' + plural((rec.text || '').split('\n').filter(function (l) { return l.trim(); }).length, 'version');
+      figure(wordsEl, n.toLocaleString('en-IN'), wMode && !rec.reached ? 'of ' + g.words.toLocaleString('en-IN') + ' words' : unit);
+      where.textContent = rec.reached && !opts.readOnly ? (opts.noLock ? 'Time is up' : 'Goal reached') : opts.where || '';
+      var t = s / (g.minutes * 60), w = n / g.words;
+      var done = rec.reached ? 1 : !wMode ? t : !tMode ? w : g.endOn === 'last' ? Math.min(t, w) : Math.max(t, w);
+      bar.style.width = Math.min(100, done * 100) + '%';
+      goBtn.firstChild.textContent = running ? 'Pause' : rec.reached && !opts.noLock ? 'Keep writing' : 'Continue';
       goBtn.classList.toggle('primary', !running);
-      if (!focusBtn.textContent) focusBtn.textContent = 'Focus';
-      lockNote.textContent = opts.readOnly ? '' : opts.noLock ? (rec.reached ? 'Time is up. Move on when you\'re ready.' : 'Editing is open in this phase.')
-        : rec.reached ? 'Goal reached. Editing is open again.'
-        : locked() ? 'No deleting until the goal is reached.' : '';
-      dash.classList.toggle('running', running);
-      dash.classList.toggle('done', !!rec.reached);
+      if (nextTool) nextTool.classList.toggle('ready', !!rec.reached);
+      lockNote.textContent = opts.readOnly ? '' : opts.noLock ? (rec.reached ? 'Time is up. Move on when you\'re ready.' : 'Paused. Type to carry on.')
+        : rec.reached ? 'Goal reached. Editing is open again.' : 'Paused. Type to carry on.';
       // Webber's yardstick is 1,000 to 2,000 words an hour; show the pace once there's a minute to judge by.
       pace.textContent = s >= 60 && n ? Math.round(n / s * 3600).toLocaleString('en-IN') + ' words an hour' : '';
+      dash.classList.toggle('running', running);
+      dash.classList.toggle('done', !!rec.reached);
     }
 
     // After a pause in typing, offer one way back in: the last word, the seed, or a Bag of Tricks move.
@@ -476,6 +511,8 @@
       nudge.textContent = nudgeText(rec.text, sr.restates.length ? sr.restates[sr.restates.length - 1].text : sr.seed, nudgeCount++);
       nudge.hidden = false;
     }
+
+    /* ----- the clock ----- */
 
     function tick() {
       var now = Date.now();
@@ -493,7 +530,7 @@
         rec.reached = true; rec.reachedAt = Date.now();
         chime(); toast(opts.noLock ? 'Time is up. Move on when you\'re ready.' : 'Goal reached. Keep going if you like.');
         if (opts.onReached) opts.onReached();
-        if (opts.peek) drawPeek();
+        drawSide();
         opts.touch(); persist();
       }
     }
@@ -503,47 +540,98 @@
       if (!started) {
         started = true; rec.startedAt = Date.now();
         db.settings.lastGoal[opts.techId] = copyGoal(g);
-        picker.hidden = true; drawSeed();
         if (opts.onStart) opts.onStart();
+        reveal();
+        window.scrollTo(0, 0);
       }
       running = true; pauseNow = pause; lastTick = Date.now(); lastInput = Date.now();
       interval = setInterval(tick, 250);
       keepAwake(true);
-      drawDash(); opts.touch();
+      drawDash(); quiet(true); opts.touch();
     }
+    function begin() { start(); focusBox(); }
     function pause() {
       if (!running) return;
       tick();
+      if (!running) return;
       running = false; pauseNow = null; clearInterval(interval); interval = null;
-      keepAwake(false);
-      drawDash(); persist();
+      keepAwake(false); nudge.hidden = true;
+      drawDash(); quiet(false); persist();
     }
-    goBtn.addEventListener('click', function () {
-      if (running) pause(); else { start(); box.focus(); }
-    });
 
-    // the text itself
-    var box = h('textarea', { class: 'writing', value: rec.text || '', placeholder: opts.placeholder || 'Start typing. The timer starts with you.',
+    /* ----- the text itself ----- */
+
+    var box = h('textarea', { class: 'writing', value: rec.text || '', placeholder: opts.placeholder || 'Start typing.',
       'aria-label': 'Your freewrite', spellcheck: 'false', autocapitalize: 'sentences' });
     if (opts.readOnly) box.readOnly = true;
-    if (!opts.readOnly) guard(box, locked, function () { if (!running) start(); });
+    else guard(box, locked, function () { placed = true; if (!running) start(); });
+    box.addEventListener('mousedown', function () { placed = true; });
     box.addEventListener('input', function () {
       lastInput = Date.now(); nudge.hidden = true;
-      rec.text = box.value; grow(box);
+      rec.text = box.value; grow(box); centre();
       check(); drawDash(); opts.touch();
     });
+    function focusBox() {
+      box.focus({ preventScroll: true });
+      if (!placed && !opts.noLock) box.setSelectionRange(box.value.length, box.value.length);   // carry on from the end
+      placed = true;
+      centre();
+    }
+    // While the clock runs, only the text, the thin line and the tools are on screen.
+    function quiet(on) {
+      var was = box.getBoundingClientRect().top;
+      document.body.classList.toggle('writing', on);
+      grow(box);
+      window.scrollBy(0, box.getBoundingClientRect().top - was);
+      if (on) centre();
+      // The bar is taller on pause: if the first lines were showing, keep them clear of it
+      else if (was >= 0) window.scrollBy(0, box.getBoundingClientRect().top - dash.offsetHeight - 14);
+    }
+    // Keep the line being typed near the middle of a laptop screen. Editing phases are left alone, so the page doesn't jump about.
+    var mirror = null;
+    function centre() {
+      if (!running || opts.noLock || !FINE.matches) return;
+      if (!mirror) { mirror = h('div', { class: 'writing mirror', 'aria-hidden': 'true' }); document.body.appendChild(mirror); }
+      mirror.style.width = box.clientWidth + 'px';
+      mirror.textContent = box.value.slice(0, box.selectionEnd);
+      var mark = mirror.appendChild(h('span', null, '\u200B'));
+      var off = box.getBoundingClientRect().top + mark.offsetTop - window.innerHeight * 0.48;
+      if (Math.abs(off) > 3) window.scrollBy(0, off);
+      page.classList.toggle('deep', window.scrollY > 60);
+    }
 
-    picker.hidden = started || !!opts.readOnly;
-    drawPicker(); drawSeed(); drawDash();
+    var side = h('aside', { class: 'side' });
+    var page = h('div', { class: 'page' }, h('div', { class: 'fade', 'aria-hidden': 'true' }), box);
+    var desk = h('div', { class: 'desk' }, side, page);
+    function reveal() { setup.hidden = true; dash.hidden = desk.hidden = false; drawSide(); }
 
+    dash.hidden = desk.hidden = true;
+    if (started || opts.readOnly) reveal(); else drawSetup();
+    drawDash();
+    if (!started && !opts.readOnly && FINE.matches) {
+      // Return starts at once; a technique that needs a question or subject asks for it first.
+      setTimeout(function () {
+        if (document.querySelector('.overlay')) return;
+        (seedInput && !seedInput.value && !/optional/i.test(opts.seedLabel) ? seedInput : startBtn).focus({ preventScroll: true });
+      }, 0);
+    }
+
+    keys = opts.readOnly ? null : {
+      esc: function () { if (!running) return false; pause(); },
+      side: function () { if (started) toggleSide(); },
+      stuck: function () { if (started && !opts.noLock) openStuck(); },
+      next: function () { if (started && opts.next) opts.next.run(); },
+      focus: function () { if (running) box.focus({ preventScroll: true }); }
+    };
     stopWriter = function () {
       if (running) { tick(); running = false; clearInterval(interval); }
       keepAwake(false);
-      document.body.classList.remove('focus');
-      stopWriter = null;
+      if (mirror) mirror.remove();
+      document.body.classList.remove('writing', 'noside');
+      keys = null; stopWriter = null;
       if (opts.leave) opts.leave();
     };
-    return { el: h('div', { class: 'writer' }, picker, seedWrap, dash, box), box: box, start: start };
+    return { el: h('div', { class: 'writer' }, setup, dash, desk), box: box, start: start };
   }
 
   /* ---------- lookups ---------- */
@@ -613,7 +701,6 @@
   function show() {
     statusEl = null;
     app.textContent = '';
-    app.classList.remove('wide');
     for (var i = 0; i < arguments.length; i++) add(app, arguments[i]);
     growAll(app);
   }
@@ -745,14 +832,14 @@
     var status = h('p', { class: 'status' }, 'Saves by itself as you type');
     var step = stepOf(s);
     // Write Into / Rewrite Into: the passage shows until the timer starts, then closes until the goal is reached.
-    var sourceWrap = h('div');
+    var sourceWrap = h('div'), sourceBefore = h('div');
     function drawSource(phase) {
-      sourceWrap.textContent = '';
+      sourceWrap.textContent = sourceBefore.textContent = '';
       if (!t.source) return;
       if (phase === 'before') {
         var ta = h('textarea', { class: 'small', value: s.source || '', placeholder: 'Paste the passage here (optional). Read it once. It closes when you start.', 'aria-label': 'The passage' });
         ta.addEventListener('input', function () { s.source = ta.value; grow(ta); s.updated = Date.now(); save(); });
-        add(sourceWrap, [h('p', { class: 'field-label' }, 'The passage'), ta]);
+        add(sourceBefore, [h('p', { class: 'field-label' }, 'The passage'), ta]);
       } else if (phase === 'after' && (s.source || '').trim()) {
         sourceWrap.appendChild(h('details', { class: 'earlier-phase chrome' }, h('summary', null, 'The passage'), textBlock(s.source)));
       } else if (phase === 'during' && (s.source || '').trim()) {
@@ -763,7 +850,8 @@
     drawSource(!startedAlready ? 'before' : s.reached ? 'after' : 'during');
     var w = writer(s, {
       techId: step && step.minutes ? stepGoalKey(projectOf(s), step) : t.id,
-      peek: projectAside(s) ? function () { return projectAside(s); } : null,
+      side: function () { return projectAside(s); }, sideLabel: projectAside(s) ? 'Notes' : null,
+      where: step ? step.name : t.name, setupExtra: sourceBefore,
       seedLabel: (step && step.seedLabel) || t.seedLabel || 'Seed (optional)', seedHint: t.seedHint,
       countLines: !!t.lines,
       onStart: function () { drawSource('during'); },
@@ -778,7 +866,7 @@
         h('p', { class: 'eyebrow' }, step ? projectOf(s).name + ' · ' + t.name : (t.module ? 'Exercise ' + techNum(t) + ' · ' : '') + dateText(s.created)),
         h('h1', { class: 'h1small' }, step ? step.name : t.name),
         step && step.hint ? h('p', { class: 'sub hintline' }, step.hint) : null),
-      projectAside(s), sourceWrap, w.el, status,
+      sourceWrap, w.el, status,
       h('div', { class: 'chrome foot' },
         h('button', { class: 'btn', onclick: function () { copyText(s.text); } }, 'Copy the text'),
         h('button', { class: 'btn', onclick: function () { exportOne(s); } }, 'Export as a text file'),
@@ -802,6 +890,12 @@
       } }, 'Delete')));
   }
   function textBlock(text, cls) { return h('div', { class: 'pintext' + (cls ? ' ' + cls : '') }, (text || '').trim() || h('span', { class: 'soft' }, 'Nothing written.')); }
+
+  // The same, with a little space between lines, so each beat reads as one even when it wraps.
+  function beatsBlock(text) {
+    var lines = (text || '').split('\n').filter(function (l) { return l.trim(); });
+    return lines.length ? h('div', { class: 'pintext beats' }, lines.map(function (l) { return h('p', null, l); })) : textBlock('');
+  }
 
   /* ---------- phased techniques: sketches and recipes ---------- */
 
@@ -851,7 +945,7 @@
       if (p.hidePin && !ph.reached) {
         parts.push(h('div', { class: 'pin' }, h('span', { class: 'seed-label' }, label),
           h('p', { class: 'soft facedown' }, 'Face-down. It turns over when you reach the goal.')));
-      } else parts.push(h('div', { class: 'pin' }, h('span', { class: 'seed-label' }, label), textBlock(s.phases[p.pin].text)));
+      } else parts.push(h('div', { class: 'pin' }, h('span', { class: 'seed-label' }, label), beatsBlock(s.phases[p.pin].text)));
     }
     if (p.keep != null) {
       var strong = strongOf(s.phases[p.keep]);
@@ -953,27 +1047,26 @@
         'You won\'t come back to this phase. What you wrote is kept.', last ? 'Finish' : 'Move on', goOn);
       else goOn();
     });
-    var pinWrap = h('div', { class: 'pinwrap' });
-    function drawPin() { pinWrap.textContent = ''; add(pinWrap, pinnedPanel(s, t, i)); }
-    drawPin();
-    function reached() { nextBtn.classList.add('primary'); drawPin(); }
+    function reached() { nextBtn.classList.add('primary'); }
     var main;
     if (p.kind === 'mark') {
       var clock = phaseClock(ph, { touch: touch, onReached: reached });
       main = h('div', null, clock.el, markList(ph, touch, function () { clock.start(); }));
-      stopWriter = function () { clock.stop(); stopWriter = null; persist(); };
+      stopWriter = function () { clock.stop(); keys = null; stopWriter = null; persist(); };
+      keys = { next: function () { nextBtn.click(); }, focus: function () {} };
     } else {
       main = writer(ph, {
         techId: t.id + ':' + i, seedRec: s, seedLabel: t.seedLabel || 'Seed (optional)', seedFixed: i > 0,
         prefilled: p.kind === 'edit', noLock: p.kind === 'edit', timeOnly: p.kind !== 'write',
         placeholder: p.kind === 'edit' ? 'Nothing carried over. Write here.' : undefined,
         touch: touch, onReached: reached,
-        peek: pinnedPanel(s, t, i) ? function () { return pinnedPanel(s, t, i); } : null,
-        peekLabel: p.pin != null && /sketch/i.test(t.phases[p.pin].name) ? 'Sketch' : p.keep != null ? 'Keep' : 'Notes',
+        side: function () { return pinnedPanel(s, t, i); },
+        sideLabel: p.pin != null && /sketch/i.test(t.phases[p.pin].name) ? 'Sketch' : p.keep != null ? 'Keep' : pinnedPanel(s, t, i) ? 'Notes' : null,
+        where: p.name + ', ' + (i + 1) + ' of ' + t.phases.length,
+        next: { label: last ? 'Finish' : 'Next', run: function () { nextBtn.click(); } },
         leave: function () { if (!(s.phaseIndex || 0) && isEmpty(s)) removeSession(s); persist(); }
       }).el;
     }
-    var pinned = !!pinnedPanel(s, t, i);
     var status = h('p', { class: 'status' }, 'Saves by itself');
     var stepper = h('ol', { class: 'stepper' }, t.phases.map(function (q, k) {
       return h('li', { class: k < i ? 'past' : k === i ? 'now' : null }, h('b', null, k + 1), h('span', null, q.name), h('span', { class: 'mins' }, q.minutes + 'm'));
@@ -981,11 +1074,10 @@
     show(h('div', { class: 'chrome' }, backFor(s, t),
         h('p', { class: 'eyebrow' }, t.name + ' · phase ' + (i + 1) + ' of ' + t.phases.length),
         h('h1', { class: 'h1small' }, p.name), stepper, p.hint ? h('p', { class: 'sub hintline' }, p.hint) : null),
-      pinned ? h('div', { class: 'split' }, pinWrap, h('div', { class: 'splitmain' }, main)) : main,
+      main,
       h('div', { class: 'nextwrap' }, nextBtn), status,
       earlierPhases(s, t, i, p.pin),
       sessionFoot(s, t));
-    if (pinned) app.classList.add('wide');
     statusEl = status;
   }
 
@@ -1095,12 +1187,12 @@
       if (q().seconds >= s.hs.minutes * 60) { q().seconds = s.hs.minutes * 60; advance(true); return; }
       draw();
     }
-    function start() { if (running) return; unlockAudio(); running = true; pauseNow = pause; lastTick = Date.now(); interval = setInterval(tick, 250); keepAwake(true); draw(); }
+    function start() { if (running) return; unlockAudio(); running = true; pauseNow = pause; lastTick = Date.now(); interval = setInterval(tick, 250); keepAwake(true); document.body.classList.add('writing'); draw(); }
     function pause() {
       if (!running) return;
       tick();
       if (!running) return;   // that tick finished the last question
-      running = false; pauseNow = null; clearInterval(interval); keepAwake(false); draw(); persist();
+      running = false; pauseNow = null; clearInterval(interval); keepAwake(false); document.body.classList.remove('writing'); draw(); persist();
     }
     function advance(auto) {
       if (auto) chime();
@@ -1121,9 +1213,14 @@
       h('div', { class: 'readouts' }, h('div', { class: 'readout' }, clock, lbl)),
       h('div', { class: 'bars' }, h('div', { class: 'bar' }, bar)),
       h('div', { class: 'dashbtns' }, goBtn, nextBtn),
-      h('p', { class: 'locknote' }, db.settings.agreement ? 'No deleting. When the time is up, the next question comes up by itself.' : 'When the time is up, the next question comes up by itself.'));
+      h('p', { class: 'locknote' }, db.settings.agreement ? 'No deleting. When the time is up, the next question comes up by itself.' : 'When the time is up, the next question comes up by itself.',
+        FINE.matches ? ' Esc pauses, ' + MOD + '\u21A9 moves on.' : null));
     load();
-    stopWriter = function () { if (running) { tick(); running = false; clearInterval(interval); } keepAwake(false); stopWriter = null; persist(); };
+    keys = { esc: function () { if (!running) return false; pause(); }, next: function () { nextBtn.click(); }, focus: function () { if (running) box.focus(); } };
+    stopWriter = function () {
+      if (running) { tick(); running = false; clearInterval(interval); }
+      keepAwake(false); document.body.classList.remove('writing'); keys = null; stopWriter = null; persist();
+    };
     var status = h('p', { class: 'status' }, 'Saves by itself');
     show(head, projectAside(s), counter, qEl, dash, box, status, sessionFoot(s, t));
     statusEl = status;
@@ -1161,8 +1258,17 @@
     var gaps = 0;
     s.passes.forEach(function (p) { gaps += ((p.text || '').match(/\[[^\]\n]*\]/g) || []).length; });
     var body;
+    var passCards = function () {
+      return earlier.map(function (p, k) {
+        return h('div', { class: 'pass' }, h('p', { class: 'seed-label' }, 'Pass ' + (k + 1) + ' \u00B7 ' + dateText(p.created) + ' \u00B7 ' + plural(countWords(p.text), 'word')), gapText(p.text));
+      });
+    };
+    var above = h('div', { class: 'chrome' }, passCards(), active ? h('p', { class: 'seed-label passlabel' }, 'Pass ' + s.passes.length + ' \u00B7 today') : null);
     if (active) {
+      if (active.startedAt) above.hidden = true;
       body = writer(active, {
+        side: function () { return earlier.length ? h('div', { class: 'pinned' }, passCards()) : null; }, sideLabel: earlier.length ? 'Passes' : null,
+        where: 'Pass ' + s.passes.length, onStart: function () { above.hidden = true; },
         techId: 'gradual', seedRec: s, seedLabel: t.seedLabel, seedFixed: s.passes.length > 1,
         placeholder: 'What you know so far. Put what you don\'t know in [square brackets].',
         touch: touch,
@@ -1182,11 +1288,7 @@
         h('p', { class: 'eyebrow' }, 'Gradual Sketch · started ' + dateText(s.created)),
         h('h1', { class: 'h1small' }, firstLine(s.seed, 60) || t.name),
         h('p', { class: 'sub' }, plural(s.passes.length, 'pass', 'passes') + (gaps ? ' · ' + plural(gaps, 'gap') + ' marked in [brackets]' : ''))),
-      earlier.map(function (p, k) {
-        return h('div', { class: 'pass chrome' }, h('p', { class: 'seed-label' }, 'Pass ' + (k + 1) + ' · ' + dateText(p.created) + ' · ' + plural(countWords(p.text), 'word')), gapText(p.text));
-      }),
-      active ? h('p', { class: 'seed-label passlabel chrome' }, 'Pass ' + s.passes.length + ' · today') : null,
-      body, status, sessionFoot(s, t));
+      above, body, status, sessionFoot(s, t));
     statusEl = status;
   }
 
@@ -1230,7 +1332,7 @@
     return step.show.map(function (key) {
       var st = steps.filter(function (x) { return x.key === key; })[0], text = stepOutput(p, key);
       if (!st || !text.trim()) return null;
-      return h('div', { class: 'pin' }, h('span', { class: 'seed-label' }, st.name), textBlock(text));
+      return h('div', { class: 'pin' }, h('span', { class: 'seed-label' }, st.name), beatsBlock(text));
     }).filter(Boolean);
   }
   function projectAside(s) { var parts = projectParts(s); return parts.length ? h('aside', { class: 'pinned' }, parts) : null; }
@@ -1391,7 +1493,7 @@
 
   function stuckScreen() {
     show(backLink('', 'Home'), h('h1', null, 'Stuck?'),
-      h('p', { class: 'sub' }, 'Ways back in when the pen stops, from Webber\'s Bag of Tricks and Navigate by Association. While you write, the Stuck? link under the timer opens the same list without stopping the clock.'),
+      h('p', { class: 'sub' }, 'Ways back in when the pen stops, from Webber\'s Bag of Tricks and Navigate by Association. While you write, Stuck? opens the same list without stopping the clock.'),
       h('ol', { class: 'rules stucklist' }, STUCK.map(function (m) { return h('li', null, h('b', null, m[0]), ' ', m[1]); })),
       h('div', { class: 'actions' }, h('a', { class: 'btn', href: '#t/tricks' }, 'Bag of Tricks in the technique list')));
   }
@@ -1521,7 +1623,7 @@
     }
     var hadText = written(key);
     var w = writer(entry, {
-      techId: 'morning', readOnly: !isToday, prompt: db.prompts[key],
+      techId: 'morning', readOnly: !isToday, prompt: db.prompts[key], where: 'Morning Freewrite',
       placeholder: 'First thing, before anything else. Anything at all.',
       touch: function () {
         entry.updated = Date.now();
@@ -1598,15 +1700,23 @@
         toggle('agreement', 'No deleting during a freewrite',
           'Backspace, Delete, Cut and Undo do nothing until the goal is reached, as in the Freewriting Agreement. Editing opens again once you reach it.'),
         toggle('chime', 'Chime when the goal is reached', 'A soft two-note sound. On iPhone the ring/silent switch can mute it.')),
+      h('h2', null, 'Text size while writing'),
+      h('div', { class: 'ticks sizes' }, [[18, 'Small'], [20, 'Normal'], [23, 'Large'], [26, 'Extra large']].map(function (o) {
+        var r = h('input', { type: 'radio', name: 'textsize', checked: db.settings.textSize === o[0] });
+        r.addEventListener('change', function () { db.settings.textSize = o[0]; applyTextSize(); persist(); toast('Saved'); });
+        return h('label', { class: 'tick' }, r, h('span', { class: 'serif', style: 'font-size:' + o[0] + 'px' }, o[1]));
+      })),
+      FINE.matches ? [h('h2', null, 'Shortcuts while writing'), h('ul', { class: 'rules keylist' },
+        [['Esc', 'Pause. Type to carry on.'], [MOD + '/', 'Show or hide the sketch, seed or notes'], [MOD + 'J', 'Stuck?'], [MOD + '\u21A9', 'Next phase or question']].map(function (k) { return h('li', null, kbd(k[0]), k[1]); }))] : null,
       h('h2', null, 'When you stall'),
-      h('p', { class: 'hint' }, 'If you stop typing mid-freewrite, a line appears under the timer with one way back in: your last word to free-associate from, your seed, or a Bag of Tricks move.'),
+      h('p', { class: 'hint' }, 'If you stop typing mid-freewrite, a line appears with one way back in: your last word to free-associate from, your seed, or a Bag of Tricks move.'),
       h('div', { class: 'ticks' }, [[0, 'Never'], [8, 'After 8 seconds'], [15, 'After 15 seconds'], [30, 'After 30 seconds']].map(function (o) {
         var r = h('input', { type: 'radio', name: 'stall', checked: db.settings.stall === o[0] });
         r.addEventListener('change', function () { db.settings.stall = o[0]; persist(); toast('Saved'); });
         return h('label', { class: 'tick' }, r, h('span', null, o[1]));
       })),
       h('h2', null, 'Goals'),
-      h('p', null, 'Each technique remembers the goal you last used with it. You can change it on the writing screen before you start.'));
+      h('p', null, 'Each technique remembers the goal you last used with it. You can change it before you start.'));
   }
 
   /* ---------- Search ---------- */
@@ -1790,7 +1900,8 @@
   }
   function route() {
     if (stopWriter) stopWriter();
-    pauseNow = null;
+    pauseNow = null; keys = null;
+    document.body.classList.remove('writing', 'noside');
     document.querySelectorAll('.overlay').forEach(function (o) { o.remove(); });
     if (released) return elsewhere();
     var parts = location.hash.replace(/^#\/?/, '').split('/');
@@ -1810,6 +1921,7 @@
     home();
   }
   window.addEventListener('hashchange', function () { if (saveTimer) persist(); route(); });
+  applyTextSize();
   route();
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {

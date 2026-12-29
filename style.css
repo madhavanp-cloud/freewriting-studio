@@ -7,6 +7,7 @@
     --accent: #e08a63; --accent-ink: #1b140f; --tint: #2a261d; --green: #8fb39a; --danger: #f08a8a; }
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--bg); color: var(--ink);
   font: 17px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
@@ -117,7 +118,6 @@ input.seedinput { font-family: "Iowan Old Style", Palatino, Georgia, serif; font
 .dash.done .readout .big { color: var(--green); }
 .bars { display: flex; gap: 16px; margin-top: 6px; }
 .bar { flex: 1; height: 5px; background: var(--tint); border-radius: 3px; overflow: hidden; }
-.bar[hidden] { display: block; visibility: hidden; }
 .bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 3px; transition: width .25s linear; }
 .dashbtns { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
 .dashbtns .go { flex: 1; padding: 11px 16px; }
@@ -125,13 +125,9 @@ input.seedinput { font-family: "Iowan Old Style", Palatino, Georgia, serif; font
 .locknote { margin: 6px 0 0; font-size: 13px; color: var(--soft); min-height: 18px; }
 
 textarea.writing { margin-top: 14px; min-height: 55vh; border: 0; background: transparent; padding: 6px 2px 40px; border-radius: 0;
-  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; font-size: 20px; line-height: 1.65; }
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; font-size: var(--write, 20px); line-height: 1.65; }
 textarea.writing:focus { outline: none; }
 textarea.writing[readonly] { color: var(--ink); }
-
-body.focus .chrome, body.focus .goalpick, body.focus .status, body.focus .seed .link, body.focus .locknote { display: none; }
-body.focus .dash { border-bottom-color: transparent; }
-body.focus .bars { margin-top: 4px; }
 
 /* ---------- morning calendar ---------- */
 
@@ -168,7 +164,6 @@ body.focus .bars { margin-top: 4px; }
 
 /* ---------- stage 2: phases, marking, Hot Seat, Gradual Sketch ---------- */
 
-#app.wide { max-width: 1060px; }
 .stepper { list-style: none; margin: 10px 0 8px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .stepper li { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px 5px 6px; border-radius: 16px; border: 1px solid var(--line);
   background: var(--card); font-size: 13px; color: var(--soft); }
@@ -188,15 +183,7 @@ body.focus .bars { margin-top: 4px; }
 .facedown { font-style: italic; margin: 4px 0 0; }
 .keep { margin: 6px 0 0; padding-left: 18px; font-family: "Iowan Old Style", Palatino, Georgia, serif; font-size: 16px; }
 .keep li + li { margin-top: 6px; }
-.split .dash { margin-left: 0; margin-right: 0; padding-left: 0; padding-right: 0; }
-@media (min-width: 900px) {
-  .split { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 28px; align-items: start; }
-  .split .pinwrap { align-self: stretch; }   /* full height, so the sketch has room to stay put while the text scrolls */
-  .split .pinned { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; }
-  .split .pinned .pintext { max-height: none; overflow: visible; }
-}
 .nextwrap { margin-top: 18px; }
-body.focus .nextwrap { display: block; }
 
 .earlier-phase { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin-top: 8px; }
 .earlier-phase summary { cursor: pointer; font-weight: 600; }
@@ -268,9 +255,77 @@ input.name:focus { background: var(--card); padding: 4px 10px; }
 .daybar .n { font-size: 10px; color: var(--soft); font-variant-numeric: tabular-nums; margin-bottom: 2px; white-space: nowrap; }
 .daybar .dd { font-size: 11px; color: var(--soft); margin-top: 4px; font-variant-numeric: tabular-nums; }
 
-/* ---------- the sketch or notes, opened from the timer bar ---------- */
+/* ---------- the writing screen: quiet while the clock runs, everything else back on pause ---------- */
 
+kbd { display: none; font: 500 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: inherit; opacity: 0.75;
+  border: 1px solid currentColor; border-radius: 5px; padding: 3px 6px; margin-left: 9px; letter-spacing: 0.08em; }
+@media (hover: hover) and (pointer: fine) { kbd { display: inline-block; } }
+.keylist { list-style: none; padding-left: 16px; }
+.keylist kbd { margin: 0 12px 0 0; min-width: 40px; text-align: center; }
+
+.setup { max-width: 560px; }
+.setup .goalpick { margin-top: 0; }
+#app:has(.setup:not([hidden])) > .nextwrap, #app:has(.setup:not([hidden])) > .status, #app:has(.setup:not([hidden])) > .foot { display: none; }
+
+.wdash { position: sticky; top: 0; z-index: 5; background: var(--bg); margin: 12px -16px 0; padding: calc(12px + env(safe-area-inset-top)) 16px 10px;
+  border-bottom: 1px solid var(--line); }
+.prog { position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--tint); }
+.prog i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .25s linear; }
+.wdash.done .prog i { background: var(--green); }
+.line { display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; align-items: baseline; gap: 14px; color: var(--soft); font-size: 14px;
+  font-variant-numeric: tabular-nums; }
+.line b { font-size: 24px; color: var(--ink); letter-spacing: -0.01em; }
+.line .words { text-align: right; }
+.line .where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wdash.done .line b, .wdash.done .where { color: var(--green); }
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; margin-top: 10px; }
+.tool { background: none; border: 0; padding: 9px 0; font-size: 15px; color: var(--accent); white-space: nowrap; }
+.tool.go.primary { background: var(--accent); color: var(--accent-ink); border-radius: 10px; padding: 10px 20px; font-weight: 600; }
+.tool.go.primary kbd { display: none; }
+.tool.ready { font-weight: 700; }
+.wdash .dashmeta { margin-top: 6px; }
+.wdash .locknote { margin: 0; }
 .peek { margin-top: 8px; max-height: 170px; overflow: auto; -webkit-overflow-scrolling: touch; }
-.peek .pinned { margin-top: 0; }
+.peek .pinned, .peek > :first-child { margin-top: 0; }
 .peek .pinned .pintext { max-height: none; overflow: visible; }
-@media (min-width: 900px) { .split .peekbtn, .split .peek { display: none; } }
+
+.beats p { margin: 0; } .beats p + p { margin-top: 7px; }
+.fade { display: none; }
+.mirror { position: absolute; top: 0; left: -9999px; visibility: hidden; margin: 0; padding: 6px 2px 0; white-space: pre-wrap; overflow-wrap: break-word;
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; font-size: var(--write, 20px); line-height: 1.65; }
+
+body.writing .chrome, body.writing .nextwrap, body.writing .status, body.writing .dashmeta { display: none; }
+body.writing .wdash { margin-top: 0; border-bottom-color: transparent; }
+body.writing .line b { font-size: 17px; }
+body.writing .tools { margin-top: 2px; }
+body.writing .tool { color: var(--soft); }
+body.writing .tool.ready { color: var(--green); }
+@media (max-width: 520px) { .line .where { display: none; } .line { grid-template-columns: 1fr 1fr; } }
+
+@media (min-width: 900px) {
+  #app:has(.desk.with-side:not([hidden])) { max-width: 1060px; }
+  .desk.with-side { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 46px; }
+  .side { position: sticky; top: 148px; align-self: start; max-height: calc(100vh - 166px); overflow: auto; padding-top: 6px; }
+  .side > :first-child, .side .pinned { margin-top: 0; }
+  .side > .pinned:not(:first-child), .side > .seed:not(:first-child) { margin-top: 20px; }
+  .side .pinned .pintext { max-height: none; overflow: visible; }
+  .desk.with-side textarea.writing { padding-bottom: 170px; }   /* room for the sketch to stay below the bar on pause */
+  .wdash .peek { display: none; }
+  body.noside .side { visibility: hidden; }
+
+  body.writing #app { padding-top: 0; }
+  body.writing .side { top: 64px; max-height: calc(100vh - 136px); }
+  body.writing .prog { position: fixed; }
+  body.writing .side .pin, body.writing .side .seed, body.writing .side .pass { background: none; border: 0; padding: 0; }
+  body.writing .side, body.writing .side p, body.writing .side .pintext, body.writing .side li { color: var(--soft); }
+  body.writing .tools { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
+    justify-content: center; gap: 6px 38px; background: var(--bg); border-top: 1px solid var(--line); }
+  body.writing .tool:hover { color: var(--ink); }
+  body.writing .nudge { position: fixed; left: 50%; bottom: 72px; width: min(620px, calc(100vw - 40px)); margin: 0 0 0 calc(min(620px, 100vw - 40px) / -2); animation: none; }
+  body.writing #toast { bottom: 78px; }
+}
+@media (min-width: 900px) and (hover: hover) and (pointer: fine) {
+  body.writing .page textarea.writing { padding-bottom: 52vh; }
+  body.writing .page.deep .fade { display: block; position: sticky; top: 46px; height: 0; z-index: 2; pointer-events: none; }
+  .fade::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 24vh; background: linear-gradient(var(--bg), transparent); }
+}

@@ -417,7 +417,7 @@
 
     /* ----- the circle, the clock and the words ----- */
 
-    var bar = clockBar(hash(opts.id), function () { return rec.ink; });
+    var bar = clockBar(hash(opts.id), function () { return rec.ink; }, (rec.reached || opts.readOnly) && !opts.auto);
     var goBtn = tool('Pause', 'Esc', function () { if (running) pause(); else begin(); }, 'go');
     var sideBtn = tool(opts.sideLabel || (opts.prompt ? 'Prompt' : 'Subject'), MOD + '/', toggleSide);
     var nextTool = opts.next ? tool(opts.next.label, MOD + '\u21A9', opts.next.run, 'nexttool') : null;
@@ -811,12 +811,13 @@
   }
   function quietLink(text, fn) { return typeof fn === 'string' ? h('a', { class: 'quiet', href: '#' + fn }, text) : h('button', { class: 'quiet', onclick: fn }, text); }
 
-  // The left-hand column while you write: the circle, the clock and the words.
-  function clockBar(seed, ink) {
-    var size = ROOMY.matches ? 190 : 74, cv = h('canvas', { 'aria-hidden': 'true', class: 'enso', style: 'width:' + size + 'px;height:' + size + 'px' });
+  // The left-hand column: the circle, the clock and the words. The circle is a thumbnail while you write,
+  // so it doesn't pull the eye; big is for looking back at a finished piece.
+  function clockBar(seed, ink, big) {
+    var size = !big ? 40 : ROOMY.matches ? 190 : 74, cv = h('canvas', { 'aria-hidden': 'true', class: 'enso', style: 'width:' + size + 'px;height:' + size + 'px' });
     var time = h('div', { class: 'time' }), words = h('div'), note = h('div', { class: 'state' }), enso = null, drawn = 0;
     return {
-      el: h('div', { class: 'bar' }, cv, h('div', { class: 'count' }, time, words, note)), time: time, words: words, note: note,
+      el: h('div', { class: 'bar' + (big ? '' : ' small') }, cv, h('div', { class: 'count' }, time, words, note)), time: time, words: words, note: note,
       to: function (p) { if (!enso) enso = new window.Enso(cv, seed, ink(), { size: size, guide: true }); if (p >= drawn) { drawn = p; enso.to(p); } },
       fresh: function (s) { seed = s; enso = null; drawn = 0; }
     };

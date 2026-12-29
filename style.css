@@ -74,6 +74,9 @@ body.writing .top { opacity: 0; pointer-events: none; }
 .leftcol { position: sticky; top: 15vh; align-self: start; width: 250px; margin-left: -20px; padding-left: 20px; max-height: 80vh; overflow: auto; scrollbar-width: none; }
 .leftcol::-webkit-scrollbar { display: none; }
 .bar .enso { margin-left: -14px; }
+.bar.small, body.writing .bar { display: flex; align-items: flex-start; gap: 13px; }
+.bar.small .enso, body.writing .bar .enso { width: 40px !important; height: 40px !important; margin: 3px 0 0 -5px; flex: none; }
+.bar.small .count, body.writing .bar .count { margin: 0; }
 .count { margin-top: 12px; color: var(--grey); font-variant-numeric: tabular-nums; font-size: 15px; }
 .count .state { color: var(--ink); }
 .side { margin-top: 28px; color: var(--grey); }
@@ -252,7 +255,8 @@ textarea.small:focus, input[type=text]:not(.name):focus { border-color: var(--in
   .scene { padding: 110px var(--side) 7vh; } .scene .ring { width: 92vw; right: -20vw; top: 29%; } .scene-in { width: 100%; } .say { font-size: 33px; } .under { margin-top: 26px; } .whisper { top: 88px; right: var(--side); }
   .desk { display: block; } .leftcol { display: contents; }
   .bar { position: sticky; top: 0; z-index: 8; background: var(--paper); margin: 0 calc(var(--side) * -1) 18px; padding: calc(8px + env(safe-area-inset-top)) var(--side) 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
-  .bar .enso { margin: 0 0 0 -8px; } .count { margin: 0; } .count .pace { display: none; }
+  .bar, .bar.small, body.writing .bar { align-items: center; } .bar .enso { margin: 0 0 0 -8px; } .count { margin: 0; } .count .pace { display: none; }
+  body:not(.writing) .bar { top: calc(48px + env(safe-area-inset-top)); }   /* below the menu, which comes back on pause */
   .side { margin: 0 0 22px; } body.writing .side { display: none; }
   .peek { display: block; flex-basis: 100%; max-height: 170px; overflow: auto; border-top: 1px solid var(--hair); padding-top: 10px; margin-top: 6px; }
   .peek p, .peek li, .peek .pintext { font: 400 16px/1.5 var(--serif); }

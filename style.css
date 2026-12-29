@@ -191,6 +191,7 @@ body.focus .bars { margin-top: 4px; }
 .split .dash { margin-left: 0; margin-right: 0; padding-left: 0; padding-right: 0; }
 @media (min-width: 900px) {
   .split { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 28px; align-items: start; }
+  .split .pinwrap { align-self: stretch; }   /* full height, so the sketch has room to stay put while the text scrolls */
   .split .pinned { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; }
   .split .pinned .pintext { max-height: none; overflow: visible; }
 }

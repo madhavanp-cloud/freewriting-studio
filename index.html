@@ -2,12 +2,11 @@
 <html lang="en-IN">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Freewriting Studio</title>
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#f1ebdf" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#16140f" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#fdfdfc">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Freewriting">
@@ -17,8 +16,13 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<header class="top">
+  <a class="name" href="#">Freewriting Studio</a>
+  <nav aria-label="Main"><a href="#">Write</a><a href="#morning">Morning</a><a href="#techniques">Techniques</a><a href="#projects">Projects</a><a href="#saved">Saved</a><a href="#settings">Settings</a><button id="night">Night</button></nav>
+</header>
 <main id="app"></main>
 <div id="toast" role="status" aria-live="polite"></div>
+<script src="ink.js"></script>
 <script src="exercises.js"></script>
 <script src="app.js"></script>
 </body>

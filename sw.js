@@ -1,7 +1,8 @@
 // Freewriting Studio: lets the app open without a connection.
 // It always tries the internet first, so a new version shows up as soon as it is published.
-var PREFIX = 'freewriting-studio-', CACHE = PREFIX + 'v7';
-var FILES = ['./', 'index.html', 'style.css', 'app.js', 'exercises.js', 'manifest.json', 'icon-180.png', 'icon-512.png'];
+var PREFIX = 'freewriting-studio-', CACHE = PREFIX + 'v8';
+var FILES = ['./', 'index.html', 'style.css', 'ink.js', 'app.js', 'exercises.js', 'manifest.json', 'icon-180.png', 'icon-512.png',
+  'fonts/shippori-400-latin.woff2', 'fonts/shippori-500-latin.woff2', 'fonts/zen-400-latin.woff2', 'fonts/zen-500-latin.woff2'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) {
     return c.addAll(FILES.map(function (f) { return new Request(f, { cache: 'reload' }); }));

@@ -18,7 +18,7 @@ window.FS_TECHNIQUES = [
     id: 'free', module: 0, n: 0, name: 'Freewrite',
     summary: 'Plain freewriting with no technique. Pick a goal and keep the pen moving.',
     how: ['Write whatever comes, without stopping.', 'Don\'t fix, judge or reread until the goal is reached.'],
-    seedLabel: 'Seed (optional)', seedHint: 'A word, question or image to start from',
+    seedLabel: 'About',
     goal: { mode: 'time', minutes: 10, words: 500, endOn: 'first' },
     timing: { book: false, text: '10 minutes, suggested' }
   },
@@ -58,7 +58,7 @@ window.FS_TECHNIQUES = [
 
   // Module 2: Structured
   {
-    id: 'outline', module: 2, n: 5, name: 'Outline Sketch',
+    id: 'outline', ask: 'your subject', module: 2, n: 5, name: 'Outline Sketch',
     summary: 'A fast freewrite of the main beats in order, then a longer one filling each beat in.',
     how: ['Sketch: list the beats in order, fast, as phrases. No scene-setting, no polish.', 'Fill in: freewrite the piece beat by beat with the sketch open beside you.'],
     phases: [
@@ -70,7 +70,7 @@ window.FS_TECHNIQUES = [
     timing: { book: false, text: 'The book says "quick" for the sketch. 5 minutes, suggested; 15 to 20 for the fill-in' }
   },
   {
-    id: 'washaway', module: 2, n: 6, name: 'Wash-Away Sketch',
+    id: 'washaway', ask: 'your subject', module: 2, n: 6, name: 'Wash-Away Sketch',
     summary: 'Sketch quickly, note its shape, set it aside, then write the piece without looking back.',
     how: ['Sketch the beats quickly.', 'Notice the shape, then put the sketch away.', 'Freewrite the piece from memory of that shape alone.'],
     phases: [
@@ -82,7 +82,7 @@ window.FS_TECHNIQUES = [
     timing: { book: false, text: '5 minutes for the sketch, suggested' }
   },
   {
-    id: 'gradual', module: 2, n: 7, name: 'Gradual Sketch',
+    id: 'gradual', ask: 'your subject', module: 2, n: 7, name: 'Gradual Sketch',
     summary: 'Build the sketch in short passes over time, adding detail each round, leaving gaps open.',
     how: ['Write a short pass: what you know so far. Mark what you don\'t know as [gaps].', 'Come back later, hours or days, and add another pass.', 'Stop when there\'s enough to write from.'],
     seedLabel: 'What you\'re sketching',
@@ -111,7 +111,7 @@ window.FS_TECHNIQUES = [
     timing: { book: true, text: '1 minute a question (book)' }
   },
   {
-    id: 'lifecalling', module: 3, n: 9, name: 'Life Calling Exercise',
+    id: 'lifecalling', ask: 'your big question', module: 3, n: 9, name: 'Life Calling Exercise',
     summary: 'One large open question, freewritten against for a long stretch, restated whenever you stall.',
     how: ['Put one big open question at the top.', 'Write against it without stopping.', 'When you stall, tap Restate and say the question a different way. Don\'t assume the first wording was complete.'],
     seedLabel: 'Your big question',
@@ -119,7 +119,7 @@ window.FS_TECHNIQUES = [
     timing: { book: false, text: '"An extended stretch" in the book. 20 minutes, suggested' }
   },
   {
-    id: 'seed', module: 3, n: 9.5, name: 'Seed Crystal', num: '9a',
+    id: 'seed', ask: 'one small thing', module: 3, n: 9.5, name: 'Seed Crystal', num: '9a',
     summary: 'One concept held in mind, freewritten outward without a plan, returning to it each time you lose the thread.',
     how: ['Pick one small thing: a question, an image, a line, a single word.', 'Freewrite outward from it. Tangents are allowed.', 'When the thread goes, come back to the seed and launch again. Restate it if it helps.'],
     seedLabel: 'Your seed',
@@ -127,7 +127,7 @@ window.FS_TECHNIQUES = [
     timing: { book: false, text: '10 minutes, suggested' }
   },
   {
-    id: 'birdseye', module: 3, n: 10, name: 'Bird\'s Eye Mode',
+    id: 'birdseye', ask: 'the project', module: 3, n: 10, name: 'Bird\'s Eye Mode',
     summary: 'Freewrite at the level of shape and dynamics, not scenes, to map the whole before drafting.',
     how: ['Write about the project from above: who wants what, how the parts sit together, what the middle is for.', 'Let attention jump between characters and parts. Don\'t write scenes.', 'Stop when you feel oriented, not when the clock says so.'],
     seedLabel: 'The project',
@@ -137,7 +137,7 @@ window.FS_TECHNIQUES = [
 
   // Module 4: Multiply Your Ideas
   {
-    id: 'reenter', module: 4, n: 11, name: 'Rewrite to Enter the Same Space',
+    id: 'reenter', ask: 'an old piece of yours', module: 4, n: 11, name: 'Rewrite to Enter the Same Space',
     summary: 'Read an old piece of yours, set it aside, then freewrite back into its mood without repeating it.',
     how: ['Read the old piece once.', 'Put it away.', 'Freewrite into its mood: the feeling, the weather, the tension. Not its plot or sentences.'],
     source: true,
@@ -146,7 +146,7 @@ window.FS_TECHNIQUES = [
     timing: { book: false, text: '10 minutes, suggested' }
   },
   {
-    id: 'someone', module: 4, n: 12, name: 'Write Into Someone Else\'s Space',
+    id: 'someone', ask: 'a passage you admire', module: 4, n: 12, name: 'Write Into Someone Else\'s Space',
     summary: 'Take a piece you admire and freewrite into its world: continuation, remix or reply.',
     how: ['Read a page by a writer you admire, once.', 'Close the book.', 'Freewrite into that world as a peer: carry it on, remix it, or answer it.'],
     source: true,
@@ -155,7 +155,7 @@ window.FS_TECHNIQUES = [
     timing: { book: false, text: '10 minutes, suggested' }
   },
   {
-    id: 'feelgoals', module: 4, n: 13, name: 'Feel Your Goals',
+    id: 'feelgoals', ask: 'a goal', module: 4, n: 13, name: 'Feel Your Goals',
     summary: 'Freewrite through the feelings around a goal you\'re conflicted about, before reasoning it out.',
     how: ['Name the goal at the top.', 'Write the feelings underneath it: resignation, contempt, hope, whatever is actually there.', 'Stop early if it goes flat.'],
     seedLabel: 'The goal',
@@ -163,7 +163,7 @@ window.FS_TECHNIQUES = [
     timing: { book: false, text: '15 minutes, suggested; stop earlier if it goes flat (book)' }
   },
   {
-    id: 'speak', module: 4, n: 14, name: 'Speak-Revision',
+    id: 'speak', ask: 'a recording', module: 4, n: 14, name: 'Speak-Revision',
     summary: 'Listen to a recording of yourself and write down what the delivery says that the transcript misses.',
     how: ['Record yourself reading or talking through a piece.', 'Listen back.', 'Write what the voice carries: pace, stress, hesitation, what you leaned on.'],
     seedLabel: 'Which recording',
@@ -171,7 +171,7 @@ window.FS_TECHNIQUES = [
     timing: { book: false, text: '10 minutes, suggested' }
   },
   {
-    id: 'association', module: 4, n: 15, name: 'Navigate by Association',
+    id: 'association', ask: 'a first word', module: 4, n: 15, name: 'Navigate by Association',
     summary: 'When you go blank, free-associate word to word from your last word until a new direction opens.',
     how: ['Take the last word you wrote.', 'Write the next word it brings to mind, then the next from that.', 'When a direction opens, follow it in full sentences.'],
     seedLabel: 'Start word',
@@ -179,7 +179,7 @@ window.FS_TECHNIQUES = [
     timing: { book: false, text: '5 minutes, suggested' }
   },
   {
-    id: 'trees', module: 4, n: 16, name: 'Trees From Tens',
+    id: 'trees', ask: 'ten of something', module: 4, n: 16, name: 'Trees From Tens',
     summary: 'List ten things, then two under each, then two more under each of those, building outward fast.',
     how: ['Write a list of ten.', 'Under each, write two more.', 'Under each of those, two more. Go fast.'],
     seedLabel: 'Ten of what',
@@ -195,13 +195,13 @@ window.FS_TECHNIQUES = [
     timing: { book: true, text: '5 minutes a writing leg (book)' }
   },
   {
-    id: 'sift', module: 4, n: 18, name: 'Sift a Question From Multiple Perspectives',
+    id: 'sift', ask: 'a problem', module: 4, n: 18, name: 'Sift a Question From Multiple Perspectives',
     summary: 'Write about a problem to yourself, then to your reader, then to a sceptical reader.',
     how: ['Write about the problem addressed to yourself.', 'Write it again addressed to your reader.', 'Write it a third time to a sceptic who doesn\'t buy it.'],
     phases: [
-      { name: 'To yourself', minutes: 5, kind: 'write', hint: 'Write about the problem for your own eyes. No explaining.' },
-      { name: 'To your reader', minutes: 5, kind: 'write', pin: 0, hint: 'Now write it for your reader. What do they need that you skipped?' },
-      { name: 'To a sceptic', minutes: 5, kind: 'write', pin: 1, hint: 'Write it for a reader who doesn\'t buy it. Answer their objections.' }
+      { name: 'To yourself', say: 'Write to yourself', minutes: 5, kind: 'write', hint: 'Write about the problem for your own eyes. No explaining.' },
+      { name: 'To your reader', say: 'Write to your reader', minutes: 5, kind: 'write', pin: 0, hint: 'Now write it for your reader. What do they need that you skipped?' },
+      { name: 'To a sceptic', say: 'Write to a sceptic', minutes: 5, kind: 'write', pin: 1, hint: 'Write it for a reader who doesn\'t buy it. Answer their objections.' }
     ],
     seedLabel: 'The problem',
     goal: { mode: 'time', minutes: 15, words: 700, endOn: 'first' },
@@ -210,7 +210,7 @@ window.FS_TECHNIQUES = [
 
   // Module 5: The Marathon
   {
-    id: 'phrase', module: 5, n: 19, name: 'Turning a Phrase',
+    id: 'phrase', ask: 'one plain sentence', module: 5, n: 19, name: 'Turning a Phrase',
     summary: 'Take one simple sentence and rewrite it many ways, noticing how each shifts the meaning.',
     how: ['Put one plain sentence at the top.', 'Rewrite it again and again, one version a line.', 'Notice what each version changes.'],
     lines: true,
@@ -227,7 +227,7 @@ window.FS_TECHNIQUES = [
 
   // Module 6
   {
-    id: 'imitation', module: 6, n: 21, name: 'Use Imitation to Feel for Yourself',
+    id: 'imitation', ask: 'a draft of yours', module: 6, n: 21, name: 'Use Imitation to Feel for Yourself',
     summary: 'Revise your own work, read a page by a writer you admire, then return to your draft.',
     how: ['Work on your own draft for a while.', 'Read a page or two by a writer you admire.', 'Go back to your draft and write. Let the contrast show you your own voice.'],
     seedLabel: 'Which draft',
@@ -245,7 +245,7 @@ window.FS_TECHNIQUES = [
     timing: { book: false, text: '10 minutes, suggested' }
   },
   {
-    id: 'onehour', module: 7, n: 23, name: 'The One-Hour Article/Essay', kind: 'recipe',
+    id: 'onehour', ask: 'your piece', module: 7, n: 23, name: 'The One-Hour Article/Essay', kind: 'recipe',
     summary: 'Sketch, freewrite, reread and mark, fill gaps and reorder, polish.',
     phases: [
       { name: 'Sketch', minutes: 5, kind: 'write', hint: 'List the beats of the piece in order, fast.' },
@@ -259,7 +259,7 @@ window.FS_TECHNIQUES = [
     timing: { book: true, text: '5 / 25 / 5 / 20 / 5 minutes (book)' }
   },
   {
-    id: 'alternate', module: 7, n: 24, name: 'Alternate One-Hour Recipe', kind: 'recipe',
+    id: 'alternate', ask: 'your piece', module: 7, n: 24, name: 'Alternate One-Hour Recipe', kind: 'recipe',
     summary: 'Sketch, freewrite, throw that draft away, sketch again, rewrite clean, then a longer polish.',
     phases: [
       { name: 'Sketch', minutes: 5, kind: 'write', hint: 'List the beats of the piece in order, fast.' },
@@ -273,7 +273,7 @@ window.FS_TECHNIQUES = [
     timing: { book: true, text: '5 / 20 / 5 / 20 / 10 minutes (book)' }
   },
   {
-    id: 'clarify', module: 7, n: 25, name: '30-Minute Idea Clarification', kind: 'recipe',
+    id: 'clarify', ask: 'an idea', module: 7, n: 25, name: '30-Minute Idea Clarification', kind: 'recipe',
     summary: 'Write freely, debate yourself, mark what matters, then write toward a summary. Keep only the summary.',
     phases: [
       { name: 'Write freely', minutes: 5, kind: 'write', hint: 'Write about the idea, any way in.' },
@@ -290,7 +290,7 @@ window.FS_TECHNIQUES = [
 
 // Used only inside a Column project: the One-Hour recipe from the freewrite on, since the project already has a sketch.
 window.FS_TECHNIQUES.push({
-  id: 'columndraft', module: 0, n: 0, hidden: true, name: 'Column draft',
+  id: 'columndraft', ask: 'a working title', module: 0, n: 0, hidden: true, name: 'Column draft',
   summary: 'Draft against the sketch, reread and mark, fill gaps and reorder, polish.',
   phases: [
     { name: 'Draft', minutes: 25, kind: 'write', hint: 'Write the column section by section, without stopping. The sketch and anchors are beside you, or one tap away on a phone.' },

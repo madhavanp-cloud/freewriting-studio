@@ -1,4 +1,4 @@
-/* Freewriting Studio. Everything is kept on this device, in the browser's own storage. */
+/* Freewriting Studio. Everything is kept in the browser's own storage, with a second copy in a folder of your choice. */
 (function () {
   'use strict';
 
@@ -16,7 +16,9 @@
       sessions: [],   // freewrites, one per sitting
       morning: [],    // one per day: { id, date, text, goal, secondsTaken, reached }
       prompts: {},    // "2026-11-22": prompt written the day before
+      promptTimes: {}, // when each prompt was last changed
       projects: [],   // { id, name, pipeline, steps: { stepKey: sessionId }, anchors: [] }
+      gone: {},       // what was deleted on purpose, and when, so that it stays deleted everywhere
       settings: { agreement: true, chime: true, stall: 8, textSize: 20, theme: 'auto', lastGoal: {} },
       meta: { firstUse: Date.now(), lastExport: null, snooze: 0, tipDismissed: false }
     };
@@ -33,12 +35,15 @@
   // The newest tab takes over; the older one hands across anything unsaved and stops.
   var OWNER = 'freewritingStudio.owner', TAB = uid();
   var released = false, unsaved = false, lastPersist = Date.now();
-  var db, storageOK = true;
+  var db = blank(), storageOK = true, damaged = false;
   try {
     localStorage.setItem(OWNER, TAB);
     var raw = localStorage.getItem(KEY);
-    db = raw ? tidy(JSON.parse(raw)) : blank();
-  } catch (e) { db = blank(); storageOK = false; }
+    if (raw) {
+      try { db = tidy(JSON.parse(raw)); }
+      catch (e) { db = blank(); damaged = true; localStorage.setItem(KEY + '.damaged', raw); }   // put aside, not written over
+    }
+  } catch (e) { storageOK = false; }
 
   function isOwner() {
     try { var o = localStorage.getItem(OWNER); return !o || o === TAB; } catch (e) { return true; }
@@ -66,12 +71,113 @@
       into[k].forEach(function (x) { byId[x.id] = x; });
       from[k].forEach(function (x) {
         if (since && (x.updated || 0) < since) return;
+        if (into.gone[x.id] >= stampOf(x)) return;
         var mine = byId[x.id];
         if (!mine) into[k].push(x);
         else if ((x.updated || 0) > (mine.updated || 0)) into[k][into[k].indexOf(mine)] = x;
       });
     });
-    Object.keys(from.prompts).forEach(function (k) { if (!into.prompts[k]) into.prompts[k] = from.prompts[k]; });
+    mergePrompts(into, from);
+  }
+
+  /* ---------- combining this copy with the folder's ----------
+     The newer version of each item is kept, and an item missing from one copy is never taken as deleted: only "gone"
+     says so. If an item was changed in both places, both versions are kept. "base" holds the version of each item last
+     seen in the folder, which is how that is known. */
+
+  var LISTS = ['sessions', 'morning', 'projects'];
+  function clone(x) { return JSON.parse(JSON.stringify(x)); }
+  function stampOf(x) { return x.updated || x.created || 0; }
+  function isGone(x) { return db.gone[x.id] >= stampOf(x); }
+  function forget(x) { db.gone[x.id] = Math.max(Date.now(), stampOf(x) + 1); }
+  function each(d, fn) { LISTS.forEach(function (k) { (d[k] || []).slice().forEach(function (x) { if (x && x.id) fn(x, k); }); }); }
+  function stamps(d) { var out = {}; each(d, function (x) { out[x.id] = stampOf(x); }); return out; }
+  function canon(x) {   // the same content always comes out in the same order
+    if (Array.isArray(x)) return x.map(canon);
+    if (!x || typeof x !== 'object') return x;
+    var out = {}; Object.keys(x).sort().forEach(function (k) { if (x[k] !== undefined) out[k] = canon(x[k]); }); return out;
+  }
+  function content(x) { var c = canon(x); delete c.updated; return JSON.stringify(c); }
+  function pieces(x) {   // everything the person typed
+    var out = [x.seed, x.source, x.text, x.name];
+    (x.restates || []).forEach(function (r) { out.push(r.text); });
+    (x.phases || []).forEach(function (p) { out.push(p.text); });
+    (x.questions || []).forEach(function (q) { out.push(q.q, q.a); });
+    (x.passes || []).forEach(function (p) { out.push(p.text); });
+    return out.map(function (t) { return String(t || '').trim(); }).filter(Boolean);
+  }
+  function holds(big, small) {
+    var b = pieces(big);
+    return pieces(small).every(function (t) { return b.some(function (u) { return u.indexOf(t) > -1; }); });
+  }
+  function mergePrompts(into, from) {
+    var changed = false, times = from.promptTimes || {}, all = {};
+    [from.prompts, times].forEach(function (o) { Object.keys(o || {}).forEach(function (k) { all[k] = true; }); });
+    Object.keys(all).forEach(function (k) {
+      var a = into.prompts[k] || '', b = (from.prompts || {})[k] || '', ta = into.promptTimes[k] || 0, tb = times[k] || 0;
+      if (a !== b && tb >= ta) {
+        // Neither has a time, so there is no telling which is newer: keep both.
+        var v = tb > ta ? b : a.indexOf(b) > -1 ? a : b.indexOf(a) > -1 ? b : [a, b].sort().join('\n');
+        if (v !== a) { changed = true; if (v) into.prompts[k] = v; else delete into.prompts[k]; }
+      }
+      if (tb > ta) into.promptTimes[k] = tb;
+    });
+    return changed;
+  }
+  function bothChanged(o, m, base) {
+    var seen = base && base[o.id];
+    return seen != null && stampOf(o) !== seen && stampOf(m) !== seen && content(o) !== content(m);
+  }
+  // Two versions of a project become one: every step and every anchor from either is kept.
+  function joinProjects(m, old) {
+    Object.keys(old.steps || {}).forEach(function (k) { if (!m.steps[k]) m.steps[k] = old.steps[k]; });
+    (old.anchors || []).forEach(function (a) {
+      var mine = m.anchors.filter(function (x) { return x.id === a.id; })[0];
+      if (!mine) return m.anchors.push(clone(a));
+      if ((a.text || '').trim() && mine.text.indexOf(a.text.trim()) < 0) {
+        var twin = clone(a); twin.id = a.id + '~' + stampOf(old);
+        if (!m.anchors.some(function (x) { return x.id === twin.id; })) m.anchors.push(twin);
+      }
+    });
+  }
+  /* Brings "from" into db and says whether db changed. openId is the piece being written in, which is left in place. */
+  function merge(from, base, openId) {
+    var by = {}, changed = false;
+    Object.keys(from.gone || {}).forEach(function (id) { if (!(db.gone[id] >= from.gone[id])) db.gone[id] = from.gone[id]; });
+    each(db, function (x) { by[x.id] = x; });
+    function put(x, k) { db[k].push(x); by[x.id] = x; changed = true; }
+    each(from, function (o, k) {
+      if (isGone(o)) return;
+      var m = by[o.id];
+      if (!m) return put(clone(o), k);
+      if (content(m) === content(o)) { m.updated = Math.max(stampOf(m), stampOf(o)); return; }
+      var so = stampOf(o), sm = stampOf(m), newer = so > sm, old = clone(newer ? m : o);
+      var clash = k === 'morning' ? so !== sm && !(base && (base[o.id] === so || base[o.id] === sm)) : bothChanged(o, m, base);
+      if (newer) {   // changes the same object, so whatever refers to it stays in step
+        Object.keys(m).forEach(function (f) { delete m[f]; });
+        Object.assign(m, clone(o)); changed = true;
+      }
+      if (!clash) return;
+      if (k === 'projects') {
+        var was = content(m); joinProjects(m, old);
+        if (content(m) !== was) { m.updated = Math.max(so, sm) + 1; changed = true; }
+      } else if (!holds(m, old)) {
+        if (k === 'morning') {   // one page a day, so two different pages for a day become one
+          if ((old.text || '').indexOf((m.text || '').trim()) > -1) m.text = old.text;
+          else if (m.text.indexOf((old.text || '').trim()) < 0) m.text = old.text.replace(/\s+$/, '') + '\n\n' + m.text;
+          m.updated = Math.max(so, sm) + 1; changed = true;
+        } else {
+          old.id += '~' + stampOf(old); old.seed = ((old.seed || '').trim() || techOf(old).name) + ' (other version)';
+          delete old.projectId; delete old.stepKey;
+          if (!by[old.id] && !isGone(old)) put(old, k);
+        }
+      }
+    });
+    LISTS.forEach(function (k) {
+      var kept = db[k].filter(function (x) { return x.id === openId || !isGone(x); });
+      if (kept.length !== db[k].length) { db[k] = kept; changed = true; }
+    });
+    return mergePrompts(db, from) || changed;
   }
   window.addEventListener('storage', function (e) {
     if (released) return;
@@ -81,6 +187,7 @@
       try {
         var theirs = tidy(JSON.parse(e.newValue));
         if (unsaved) mergeLists(db, theirs); else { db = theirs; applyTextSize(); applyTheme(); route(); }
+        disk.changed();
       } catch (err) { /* keep what we have */ }
     }
   });
@@ -100,13 +207,15 @@
       if (statusEl) statusEl.textContent = 'Could not save. Export your work now.';
       toast('Could not save on this device. Please export your work.');
     }
+    // Someone who never stops typing would keep putting the folder off, so it gets its turn every few seconds.
+    disk.changed(Date.now() - (disk.status.when || 0) > 8000 ? 50 : 700);
   }
   function save() {
     if (released) return;
     unsaved = true;
     if (statusEl) statusEl.textContent = 'Saving...';
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(persist, 400);
+    saveTimer = setTimeout(persist, Date.now() - lastPersist > 3000 ? 0 : 400);
   }
   window.addEventListener('pagehide', function () { if (stopWriter) stopWriter(); if (saveTimer) persist(); });
   // A locked phone or another app in front stops the clock, so only writing time counts.
@@ -122,6 +231,104 @@
     if (wentAway) { wentAway = false; toast(AWAY); }
   });
   if (navigator.storage && navigator.storage.persist) { navigator.storage.persist().catch(function () {}); }
+
+  /* ---------- the folder: a second copy of everything, outside the browser ---------- */
+
+  var TEST = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  var BASE = KEY + '.folder', nextBase = null, waiting = false, drawLater = false, calm = false;
+  function getBase() { try { return JSON.parse(localStorage.getItem(BASE)); } catch (e) { return null; } }
+  function setBase(b) { try { if (b) localStorage.setItem(BASE, JSON.stringify(b)); else localStorage.removeItem(BASE); } catch (e) { /* it is only a memory aid */ } }
+  function forFolder() {
+    var out = { gone: canon(db.gone), prompts: canon(db.prompts), promptTimes: canon(db.promptTimes) };
+    LISTS.forEach(function (k) {
+      out[k] = db[k].map(canon).sort(function (a, b) { return (a.created || 0) - (b.created || 0) || (a.id < b.id ? -1 : 1); });
+    });
+    return out;
+  }
+  // True while a page must not be redrawn under the person's hands.
+  function busy() {
+    var on = document.activeElement;
+    return !!stopWriter || !!document.querySelector('.overlay, .choices') || !!(on && app.contains(on) && (/^(TEXTAREA|INPUT)$/.test(on.tagName) || on.isContentEditable));
+  }
+  function openItem() {
+    var at = location.hash.replace(/^#\/?/, '').split('/');
+    return !busy() ? null : at[0] === 's' || at[0] === 'p' ? at[1] : at[0] === 'morning' && at[1] ? 'm' + at[1] : null;
+  }
+  // The piece being written in was changed somewhere else as well, and taking that in would disturb the writing.
+  function mustWait(saved, base, id) {
+    if (!id) return false;
+    var mine = null, theirs = null;
+    each(db, function (x) { if (x.id === id) mine = x; });
+    each(saved, function (x) { if (x.id === id) theirs = x; });
+    if (!theirs || isGone(theirs)) return false;
+    return !mine || (content(mine) !== content(theirs) && (stampOf(theirs) > stampOf(mine) || (bothChanged(theirs, mine, base) && !holds(mine, theirs))));
+  }
+  function redraw() {
+    if (busy()) { drawLater = true; return; }
+    var y = window.scrollY;
+    calm = true; route(); calm = false;
+    window.scrollTo(0, y);
+  }
+  async function syncFolder(saved, files) {
+    var nothing = { sessions: [], morning: [], projects: [], gone: {} };
+    if (!released && !isOwner()) release();
+    if (released) return { data: saved || nothing };   // the tab in use looks after the folder
+    /* The first time a browser with work in it meets a folder with work in it, its own copy is put by first. */
+    if (saved && !getBase() && totalItems(db) && totalItems(tidy(clone(saved)))) {
+      await files('Before joining').write('freewriting-studio-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json',
+        new Blob([JSON.stringify({ app: 'freewriting-studio', version: 1, exported: new Date().toISOString(), data: db }, null, 1)]));
+      if (released) return { data: saved };
+    }
+    var id = openItem(), base = getBase();
+    waiting = !!saved && mustWait(saved, base, id);
+    if (waiting) return { data: saved, problem: 'This piece was also changed in another browser. Both versions will be saved as soon as you leave this page.' };
+    if (saved && merge(saved, base, id)) {
+      try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* the folder still gets it */ }
+      drawLater = true;
+    }
+    if (drawLater) redraw();
+    nextBase = stamps(db);
+    return { data: forFolder() };
+  }
+  var disk = window.FolderSave({ app: 'Freewriting Studio', store: 'freewriting-studio-folder', file: 'freewriting-studio.json',
+    folderName: TEST ? 'Freewriting Studio Test' : 'Freewriting Studio', sync: syncFolder, onStatus: showDisk,
+    isEmpty: function (d) { return !totalItems(d) && !Object.keys(d.gone).length && !Object.keys(d.prompts || {}).length; } });
+  function chooseFolder() {
+    var was = getBase(); setBase(null);
+    disk.choose().then(function (ok) { if (!ok) setBase(was); });
+  }
+  function showDisk(s) {
+    if (s.state === 'ok' && nextBase) { setBase(nextBase); nextBase = null; }
+    var time = s.when ? new Date(s.when).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) : '';
+    if (s.state === 'ok' && statusEl && !saveTimer && statusEl.textContent === 'Saved on this device') statusEl.textContent += ' and in your folder';
+    var info = document.getElementById('diskInfo');
+    if (info) {
+      if (s.state !== 'saving') document.getElementById('diskTitle').textContent = s.state === 'ok' ? 'Your writing is saved here and in your folder.' : 'Your writing lives only on this device.';
+      info.textContent = s.state === 'ok' ? 'Everything you write goes to your folder "' + s.folder + '" by itself. Last saved there at ' + time + '.'
+        : s.state === 'saving' ? 'Saving to your folder...'
+        : s.state === 'unsupported' ? 'This browser cannot save to a folder. Chrome on your Mac can.'
+        : s.state === 'none' ? 'Choose your Dropbox folder once. Everything you write is then saved there as well, by itself.'
+        : 'Not saving to your folder just now.';
+      var pickBtn = document.getElementById('diskPick');
+      pickBtn.hidden = s.state === 'unsupported';
+      pickBtn.textContent = s.state === 'none' ? 'Choose folder' : 'Change folder';
+    }
+    if (s.state === 'saving' || s.state === 'starting') return;
+    var line = document.getElementById('disk'), atHome = !location.hash.replace(/^#\/?/, '');
+    var phone = /Android|iPhone|iPad|iPod/.test(navigator.userAgent) || navigator.maxTouchPoints > 1;
+    var say = released ? null
+      : s.state === 'none' ? atHome && !phone && 'Your work is only in this browser. Choose your Dropbox folder once, and it is saved there as well.'
+      : s.state === 'unsupported' ? atHome && !phone && 'This browser cannot save to a folder. Chrome on your Mac can.'
+      : s.state === 'ask' ? 'Not saving to your folder. Chrome needs your permission again: choose "Allow on every visit" and it stops asking.'
+      : s.state === 'missing' || s.state === 'error' ? 'Not saving to your folder. ' + s.text : null;
+    line.textContent = ''; line.hidden = !say;
+    document.body.classList.toggle('disknote', !!say);
+    if (!say) return;
+    add(line, [h('span', null, say),
+      s.state === 'unsupported' || waiting ? null : s.state === 'none' ? h('button', { id: 'diskChoose', onclick: chooseFolder }, 'Choose folder')
+        : [h('button', { id: 'diskAllow', onclick: function () { disk.allow().catch(function () {}); } }, s.state === 'ask' ? 'Allow saving' : 'Try again'),
+          s.state === 'ask' ? null : h('button', { id: 'diskChoose', onclick: chooseFolder }, 'Choose the folder again')]]);
+  }
 
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
 
@@ -606,7 +813,7 @@
     if (s.passes) return true;
     return !!s.reached;
   }
-  function removeSession(s) { var k = db.sessions.indexOf(s); if (k >= 0) db.sessions.splice(k, 1); }
+  function removeSession(s) { var k = db.sessions.indexOf(s); if (k >= 0) { forget(s); db.sessions.splice(k, 1); } }
   function sorted(list) { return list.slice().sort(function (a, b) { return b.updated - a.updated; }); }
   function techNum(t) { return t.num || (t.n ? String(t.n) : ''); }
   function inModule(n) { return TECHS.filter(function (t) { return t.module === n; }); }
@@ -797,10 +1004,11 @@
   }
   // The home page and every start page: one sentence, one circle, and a way to begin.
   function scene(o) {
+    var slow = o.slow !== false && !calm;
     var cv = h('canvas', { 'aria-hidden': 'true' });
     var ring = h('div', { class: 'ring', onclick: o.begin || null }, cv);
     var beginBtn = o.begin ? h('button', { class: 'begin', onclick: o.begin }, o.beginLabel || 'Begin', h('span', { class: 'ret' }, 'Return')) : null;
-    later(function () { paintRing(cv, o.circle, o.slow !== false); });
+    later(function () { paintRing(cv, o.circle, slow); });
     keys = { enter: o.begin, focus: function () {} };
     return h('section', { class: 'scene' + (o.cls ? ' ' + o.cls : '') }, ring, o.top ? h('div', { class: 'whisper' }, o.top) : null,
       h('div', { class: 'scene-in' },
@@ -887,9 +1095,10 @@
     var say = ['Write ', total ? 'for ' + minutesPhrase(total) + ', ' : t.id === 'hotseat' ? '' : ['for ', h('span', { class: 'nb' }, goalPick(plan.goal, function () {}), ','), ' '], h('span', { class: 'nb' }, wayPick, ','), ' about ', about.el, about.stop];
 
     var top = [];
+    if (damaged) top.push(h('p', null, 'The writing saved in this browser could not be read. It has been put aside, not deleted. ' + (disk.ready ? 'What you see now comes from your folder.' : 'Choose your folder, or import your latest export, to carry on.')));
     if (!storageOK) top.push(h('p', null, 'This browser is not letting Freewriting Studio save. If you are in Private Browsing, switch it off and open the app again.'));
     var since = Date.now() - (db.meta.lastExport || db.meta.firstUse);
-    if (totalItems(db) > 0 && since > 7 * DAY && Date.now() > (db.meta.snooze || 0)) {
+    if (!disk.ready && totalItems(db) > 0 && since > 7 * DAY && Date.now() > (db.meta.snooze || 0)) {
       top.push(h('p', null, db.meta.lastExport ? 'It has been ' + inWords(Math.floor(since / DAY)) + ' days since your last backup. ' : 'You have not made a backup yet. ',
         quietLink('Export now', exportAll), ' ', quietLink('Tomorrow', function () { db.meta.snooze = Date.now() + DAY; persist(); route(); })));
     }
@@ -1016,7 +1225,7 @@
       quietLink('Copy the text', function () { copyText(copyWhat ? copyWhat() : mainText(s)); }),
       quietLink('Export as a text file', function () { exportOne(s); }),
       quietLink('Delete', function () {
-        confirmBox('Delete this ' + (s.questions ? 'Hot Seat' : s.passes ? 'sketch' : 'freewrite') + '?', 'It will be removed from this device.', 'Delete it', function () {
+        confirmBox('Delete this ' + (s.questions ? 'Hot Seat' : s.passes ? 'sketch' : 'freewrite') + '?', 'It will be removed from this device' + (disk.ready ? ' and from your folder.' : '.'), 'Delete it', function () {
           if (stopWriter) { var stop = stopWriter; stopWriter = null; stop(); }
           removeSession(s); persist(); go(backHash(s, t));
         }, true);
@@ -1531,7 +1740,7 @@
       h('div', { class: 'foot' }, quietLink('Delete this project', function () {
         confirmBox('Delete this project?', 'The project goes. Its freewrites stay, under Saved.', 'Delete the project', function () {
           db.sessions.forEach(function (s) { if (s.projectId === p.id) { delete s.projectId; delete s.stepKey; } });
-          db.projects = db.projects.filter(function (x) { return x !== p; }); persist(); go('projects');
+          db.projects = db.projects.filter(function (x) { return x !== p; }); forget(p); persist(); go('projects');
         }, true);
       }))));
   }
@@ -1752,6 +1961,7 @@
     promptBox.addEventListener('input', function () {
       var v = promptBox.value;
       if (v.trim()) db.prompts[tKey] = v; else delete db.prompts[tKey];
+      db.promptTimes[tKey] = Date.now();
       grow(promptBox); save();
     });
     var now = new Date(), shown = new Date(now.getFullYear(), now.getMonth(), 1), first = new Date(shown), cal = h('div', { class: 'month' });
@@ -1800,7 +2010,7 @@
     }
     show(h('section', { class: 'plain settings' }, h('h1', null, 'Settings.'),
       h('div', { class: 'links' },
-        h('a', { href: '#backup' }, h('b', null, 'Export and Import'), h('span', { class: 'soft' }, db.meta.lastExport ? 'Last export ' + dateText(db.meta.lastExport) : 'Not exported yet')),
+        h('a', { href: '#backup' }, h('b', null, 'Saving and backups'), h('span', { class: 'soft' }, disk.ready ? 'Saving to your folder' : db.meta.lastExport ? 'Last export ' + dateText(db.meta.lastExport) : 'Not exported yet')),
         h('a', { href: '#stats' }, h('b', null, 'Your writing'), h('span', { class: 'soft' }, statsLine())),
         h('a', { href: '#stuck' }, h('b', null, 'Stuck?'), h('span', { class: 'soft' }, 'Seven ways back in'))),
       h('div', { class: 'set' }, h('h2', null, 'While you write'), h('div', null,
@@ -1923,7 +2133,6 @@
     } else toast('Could not copy');
   }
 
-  var LISTS = ['sessions', 'morning', 'projects'];
   function morningCount(d) { return d.morning.filter(function (m) { return (m.text || '').trim(); }).length; }
   function totalItems(d) { return d.sessions.filter(function (s) { return !isEmpty(s); }).length + morningCount(d) + d.projects.length; }
   function countsText(d) {
@@ -1945,12 +2154,22 @@
       }
       var here = totalItems(db);
       var when = h('p', { class: 'soft' }, 'The file holds ' + countsText(incoming) + '.');
+      // You are asking for what is in the file, so something deleted here since comes back.
+      function wanted(x) { if (isGone(x)) x.updated = db.gone[x.id] + 1; }
       function mergeIn() {
-        mergeLists(db, incoming);
+        each(incoming, wanted); incoming.gone = {};
+        merge(incoming, null);
         persist(); toast('Import added'); go('');
       }
       function replaceAll() {
-        var meta = db.meta, settings = db.settings;
+        var meta = db.meta, settings = db.settings, now = {}, inFile = stamps(incoming), prompts = db.prompts, times = db.promptTimes;
+        each(db, function (x) { now[x.id] = x; if (!(x.id in inFile)) forget(x); });
+        each(incoming, function (x) {
+          var m = now[x.id]; wanted(x);
+          if (m && content(m) !== content(x)) x.updated = Math.max(stampOf(x), stampOf(m) + 1);
+        });
+        Object.keys(prompts).concat(Object.keys(incoming.prompts)).forEach(function (k) { times[k] = Date.now(); });
+        incoming.gone = db.gone; incoming.promptTimes = times;
         db = incoming; db.meta = meta; db.settings = settings;
         persist(); toast('Import complete'); go('');
       }
@@ -1960,7 +2179,7 @@
       }
       modal('Import this file?', h('div', null, when,
         h('p', null, 'This device already has ' + countsText(db) + '.'),
-        h('p', null, '"Add" keeps everything here and brings in what is in the file. Where the same item is in both, the more recently edited one is kept.')), [
+        h('p', null, '"Add" keeps everything here and brings in what is in the file. Where the same item is in both, the more recently edited one is kept. If you wrote on the same morning in both, both pieces are kept.')), [
         { label: 'Add to what is here', primary: true, run: mergeIn },
         { label: 'Replace everything here', danger: true, run: function () {
           setTimeout(function () {
@@ -1976,12 +2195,15 @@
   function backupScreen() {
     var picker = h('input', { type: 'file', accept: '.json,application/json', hidden: 'hidden' });
     picker.addEventListener('change', function () { if (picker.files[0]) importFile(picker.files[0]); picker.value = ''; });
-    show(h('section', { class: 'plain' }, backLink('settings', 'Settings'), h('h1', null, 'Your writing lives only on this device.'),
+    show(h('section', { class: 'plain' }, backLink('settings', 'Settings'), h('h1', { id: 'diskTitle' }, 'Your writing lives only on this device.'),
+      h('p', { class: 'lede', id: 'diskInfo' }), h('div', { class: 'under' }, h('button', { class: 'begin', id: 'diskPick', onclick: chooseFolder })),
+      h('h2', null, 'Export and import'),
       h('p', { class: 'lede' }, 'An export is one file holding all of it. ' + (db.meta.lastExport ? 'Your last one was on ' + dateText(db.meta.lastExport) + '.' : 'You have not made one yet.')),
       h('div', { class: 'under' }, h('button', { class: 'begin', onclick: exportAll }, 'Export my work'), quietLink('Import a file', function () { picker.click(); })), picker,
       h('div', { class: 'reading' },
         h('p', null, 'To move work between phone and Mac, export on one, send the file to the other by AirDrop, email or Files, then import it there. Importing never wipes anything without asking you first.'),
         h('p', null, 'On iPhone, Safari can clear a website\'s saved work after about a week of not opening it. Add the app to your home screen, and export every week.'))));
+    showDisk(disk.status);
   }
 
   /* ---------- routing ---------- */
@@ -1993,7 +2215,8 @@
   }
   function route() {
     if (stopWriter) stopWriter();
-    pauseNow = null; keys = null;
+    pauseNow = null; keys = null; drawLater = false;
+    if (waiting) disk.changed(50);
     document.body.classList.remove('writing', 'noside', 'moving');
     closeChoices();
     document.querySelectorAll('.overlay').forEach(function (o) { o.remove(); });
@@ -2002,6 +2225,7 @@
     var at = a === 's' ? 'saved' : a === 't' || a === 'm' ? 'techniques' : a === 'p' ? 'projects' : /^(backup|stats|stuck)$/.test(a) ? 'settings' : a;
     document.querySelectorAll('.top nav a').forEach(function (x) { if (x.getAttribute('href') === '#' + at) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current'); });
     window.scrollTo(0, 0);
+    later(function () { showDisk(disk.status); });
     if (released) return elsewhere();
     if (a === 'techniques' || a === 'm') return techniquesScreen();
     if (a === 't') return techScreen(b);
@@ -2020,6 +2244,7 @@
   applyTextSize(); applyTheme();
   document.getElementById('night').addEventListener('click', function () { setTheme(isNight() ? 'day' : 'night'); route(); });
   route();
+  disk.start();
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch(function () {});
